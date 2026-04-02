@@ -9,7 +9,7 @@
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
 <style>
   *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
-
+ 
   :root {
     --bg: #0a0a0a;
     --surface: #111111;
@@ -18,9 +18,9 @@
     --text-dim: #6a6a6a;
     --accent: #ffffff;
   }
-
+ 
   html { font-size: 16px; }
-
+ 
   body {
     font-family: 'DM Sans', sans-serif;
     background: var(--bg);
@@ -31,38 +31,43 @@
     overflow-x: hidden;
     position: relative;
   }
-
+ 
+  /* Grid */
   body::before {
     content: '';
     position: fixed;
     inset: 0;
     background-image:
-      linear-gradient(rgba(255,255,255,.02) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(255,255,255,.02) 1px, transparent 1px);
+      linear-gradient(rgba(255,255,255,.04) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255,255,255,.04) 1px, transparent 1px);
     background-size: 60px 60px;
     pointer-events: none;
     z-index: 0;
   }
-
-  .glow {
+ 
+  #bgCanvas {
     position: fixed;
-    width: 600px;
-    height: 600px;
-    border-radius: 50%;
-    background: radial-gradient(circle, rgba(255,255,255,.03) 0%, transparent 70%);
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
+    inset: 0;
+    width: 100%;
+    height: 100%;
     pointer-events: none;
     z-index: 0;
-    animation: pulse 8s ease-in-out infinite alternate;
   }
-
-  @keyframes pulse {
-    0% { opacity: .4; transform: translate(-50%, -50%) scale(1); }
-    100% { opacity: .8; transform: translate(-50%, -50%) scale(1.15); }
+ 
+  /* Mouse glow follower */
+  .mouse-glow {
+    position: fixed;
+    width: 650px;
+    height: 650px;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(255,255,255,.10) 0%, transparent 65%);
+    pointer-events: none;
+    z-index: 0;
+    transform: translate(-50%, -50%);
+    transition: left .4s ease-out, top .4s ease-out, opacity .6s ease;
+    opacity: 0;
   }
-
+ 
   main {
     position: relative;
     z-index: 1;
@@ -74,19 +79,19 @@
     padding: 2rem;
     text-align: center;
   }
-
+ 
   .logo-wrap {
     margin-bottom: 3rem;
     opacity: 0;
     animation: fadeUp .8s ease-out .2s forwards;
   }
-
+ 
   .logo-wrap img {
     height: 48px;
     width: auto;
     filter: invert(1);
   }
-
+ 
   .divider {
     width: 40px;
     height: 1px;
@@ -95,7 +100,7 @@
     opacity: 0;
     animation: fadeUp .8s ease-out .4s forwards;
   }
-
+ 
   h1 {
     font-family: 'Instrument Serif', serif;
     font-weight: 400;
@@ -106,12 +111,12 @@
     opacity: 0;
     animation: fadeUp .8s ease-out .5s forwards;
   }
-
+ 
   h1 em {
     font-style: italic;
     color: var(--text-dim);
   }
-
+ 
   .subtitle {
     font-size: 0.95rem;
     color: var(--text-dim);
@@ -121,7 +126,7 @@
     opacity: 0;
     animation: fadeUp .8s ease-out .65s forwards;
   }
-
+ 
   .contact-card {
     display: inline-flex;
     align-items: center;
@@ -138,22 +143,23 @@
     opacity: 0;
     animation: fadeUp .8s ease-out .8s forwards;
   }
-
+ 
   .contact-card:hover {
     border-color: #333;
     color: var(--text);
     transform: translateY(-1px);
+    box-shadow: 0 4px 24px rgba(255,255,255,.03);
   }
-
+ 
   .contact-card svg {
     width: 16px;
     height: 16px;
     opacity: .5;
     flex-shrink: 0;
   }
-
+ 
   .contact-card:hover svg { opacity: .8; }
-
+ 
   .locations {
     display: flex;
     align-items: center;
@@ -162,7 +168,7 @@
     opacity: 0;
     animation: fadeUp .8s ease-out .95s forwards;
   }
-
+ 
   .loc {
     display: inline-flex;
     align-items: center;
@@ -171,19 +177,19 @@
     color: var(--text-dim);
     letter-spacing: 0.03em;
   }
-
+ 
   .loc svg {
     width: 13px;
     height: 13px;
     opacity: .4;
     flex-shrink: 0;
   }
-
+ 
   .loc-divider {
     color: #2a2a2a;
     font-size: 0.8rem;
   }
-
+ 
   .status {
     display: inline-flex;
     align-items: center;
@@ -196,7 +202,7 @@
     opacity: 0;
     animation: fadeUp .8s ease-out .35s forwards;
   }
-
+ 
   .status-dot {
     width: 6px;
     height: 6px;
@@ -204,12 +210,12 @@
     background: #22c55e;
     animation: blink 2.5s ease-in-out infinite;
   }
-
+ 
   @keyframes blink {
     0%, 100% { opacity: 1; }
     50% { opacity: .3; }
   }
-
+ 
   footer {
     position: relative;
     z-index: 1;
@@ -221,24 +227,24 @@
     opacity: 0;
     animation: fadeUp .8s ease-out 1s forwards;
   }
-
+ 
   footer a {
     color: var(--text-dim);
     text-decoration: none;
     border-bottom: 1px solid #222;
     transition: all .3s ease;
   }
-
+ 
   footer a:hover {
     color: var(--text);
     border-color: #444;
   }
-
+ 
   @keyframes fadeUp {
     from { opacity: 0; transform: translateY(12px); }
     to { opacity: 1; transform: translateY(0); }
   }
-
+ 
   @media (max-width: 480px) {
     .logo-wrap img { height: 36px; }
     .contact-card { padding: 0.55rem 1.1rem; font-size: 0.8rem; }
@@ -248,27 +254,28 @@
 </style>
 </head>
 <body>
-
-<div class="glow"></div>
-
+ 
+<canvas id="bgCanvas"></canvas>
+<div class="mouse-glow" id="mouseGlow"></div>
+ 
 <main>
   <div class="logo-wrap">
     <img src="logo-1.png" alt="Lockdown Software Technology">
   </div>
-
+ 
   <div class="divider"></div>
-
+ 
   <div class="status">
     <span class="status-dot"></span>
     Geliştirme devam ediyor
   </div>
-
+ 
   <h1>Bir şeyler <em>inşa ediyoruz.</em></h1>
-
+ 
   <p class="subtitle">
     Bu alan şu anda bakım aşamasındadır. Kısa süre içinde tekrar hizmetinizde olacağız.
   </p>
-
+ 
   <a class="contact-card" id="mailLink">
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
       <rect x="2" y="4" width="20" height="16" rx="2"/>
@@ -276,7 +283,7 @@
     </svg>
     <span id="mailText"></span>
   </a>
-
+ 
   <div class="locations">
     <span class="loc">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
@@ -289,21 +296,203 @@
     </span>
   </div>
 </main>
-
+ 
 <footer>
   &copy; 2026 Lockdown Software Technology &mdash; <a href="https://lockdownsoft.tech">lockdownsoft.tech</a>
 </footer>
-
+ 
 <script>
+  // Anti-scrape email
   (function(){
     var u='info',d='lockdownsoft',t='tech';
     var full=u+'@'+d+'.'+t;
-    var el=document.getElementById('mailLink');
-    var tx=document.getElementById('mailText');
-    el.href='mail'+'to:'+full;
-    tx.textContent=full;
+    document.getElementById('mailLink').href='mail'+'to:'+full;
+    document.getElementById('mailText').textContent=full;
+  })();
+ 
+  // Mouse glow follower
+  (function(){
+    var glow=document.getElementById('mouseGlow');
+    var visible=false;
+    document.addEventListener('mousemove',function(e){
+      if(!visible){glow.style.opacity='1';visible=true;}
+      glow.style.left=e.clientX+'px';
+      glow.style.top=e.clientY+'px';
+    });
+    document.addEventListener('mouseleave',function(){
+      glow.style.opacity='0';visible=false;
+    });
+  })();
+ 
+  // Interactive canvas background
+  (function(){
+    var canvas=document.getElementById('bgCanvas');
+    var ctx=canvas.getContext('2d');
+    var W,H;
+    var mouse={x:-9999,y:-9999};
+    var shapes=[];
+    var SHAPE_COUNT=25;
+    var REPEL_RADIUS=240;
+    var REPEL_STRENGTH=0.06;
+ 
+    function resize(){
+      W=canvas.width=window.innerWidth;
+      H=canvas.height=window.innerHeight;
+    }
+ 
+    function rand(a,b){return Math.random()*(b-a)+a;}
+ 
+    function Shape(){
+      this.x=rand(0,W);
+      this.y=rand(0,H);
+      this.vx=rand(-0.3,0.3);
+      this.vy=rand(-0.3,0.3);
+      this.size=rand(20,60);
+      this.baseAlpha=rand(0.06,0.14);
+      this.alpha=this.baseAlpha;
+      this.rotation=rand(0,Math.PI*2);
+      this.rotSpeed=rand(-0.003,0.003);
+      this.type=Math.floor(rand(0,3)); // 0=square, 1=triangle, 2=circle outline
+      this.strokeWidth=rand(0.8,1.8);
+    }
+ 
+    Shape.prototype.update=function(){
+      // Drift
+      this.x+=this.vx;
+      this.y+=this.vy;
+      this.rotation+=this.rotSpeed;
+ 
+      // Wrap edges
+      if(this.x<-this.size)this.x=W+this.size;
+      if(this.x>W+this.size)this.x=-this.size;
+      if(this.y<-this.size)this.y=H+this.size;
+      if(this.y>H+this.size)this.y=-this.size;
+ 
+      // Mouse repel + glow
+      var dx=this.x-mouse.x;
+      var dy=this.y-mouse.y;
+      var dist=Math.sqrt(dx*dx+dy*dy);
+ 
+      if(dist<REPEL_RADIUS){
+        var force=(1-dist/REPEL_RADIUS)*REPEL_STRENGTH;
+        this.vx+=dx/dist*force;
+        this.vy+=dy/dist*force;
+        this.alpha=this.baseAlpha+0.18*(1-dist/REPEL_RADIUS);
+      }else{
+        this.alpha+=(this.baseAlpha-this.alpha)*0.02;
+      }
+ 
+      // Dampen velocity
+      this.vx*=0.995;
+      this.vy*=0.995;
+    };
+ 
+    Shape.prototype.draw=function(){
+      ctx.save();
+      ctx.translate(this.x,this.y);
+      ctx.rotate(this.rotation);
+      ctx.strokeStyle='rgba(255,255,255,'+this.alpha+')';
+      ctx.lineWidth=this.strokeWidth;
+ 
+      if(this.type===0){
+        // Rounded square
+        var s=this.size/2;
+        var r=s*0.2;
+        ctx.beginPath();
+        ctx.moveTo(-s+r,-s);
+        ctx.lineTo(s-r,-s);ctx.quadraticCurveTo(s,-s,s,-s+r);
+        ctx.lineTo(s,s-r);ctx.quadraticCurveTo(s,s,s-r,s);
+        ctx.lineTo(-s+r,s);ctx.quadraticCurveTo(-s,s,-s,s-r);
+        ctx.lineTo(-s,-s+r);ctx.quadraticCurveTo(-s,-s,-s+r,-s);
+        ctx.stroke();
+      }else if(this.type===1){
+        // Triangle
+        var s=this.size/2;
+        ctx.beginPath();
+        ctx.moveTo(0,-s);
+        ctx.lineTo(s*0.866,s*0.5);
+        ctx.lineTo(-s*0.866,s*0.5);
+        ctx.closePath();
+        ctx.stroke();
+      }else{
+        // Circle
+        ctx.beginPath();
+        ctx.arc(0,0,this.size/2,0,Math.PI*2);
+        ctx.stroke();
+      }
+ 
+      ctx.restore();
+    };
+ 
+    // Draw connecting lines between nearby shapes
+    function drawConnections(){
+      var MAX_DIST=250;
+      for(var i=0;i<shapes.length;i++){
+        for(var j=i+1;j<shapes.length;j++){
+          var dx=shapes[i].x-shapes[j].x;
+          var dy=shapes[i].y-shapes[j].y;
+          var dist=Math.sqrt(dx*dx+dy*dy);
+          if(dist<MAX_DIST){
+            var a=0.06*(1-dist/MAX_DIST);
+            ctx.strokeStyle='rgba(255,255,255,'+a+')';
+            ctx.lineWidth=0.8;
+            ctx.beginPath();
+            ctx.moveTo(shapes[i].x,shapes[i].y);
+            ctx.lineTo(shapes[j].x,shapes[j].y);
+            ctx.stroke();
+          }
+        }
+      }
+    }
+ 
+    function init(){
+      resize();
+      shapes=[];
+      for(var i=0;i<SHAPE_COUNT;i++){
+        shapes.push(new Shape());
+      }
+    }
+ 
+    function loop(){
+      ctx.clearRect(0,0,W,H);
+      for(var i=0;i<shapes.length;i++){
+        shapes[i].update();
+        shapes[i].draw();
+      }
+      drawConnections();
+      requestAnimationFrame(loop);
+    }
+ 
+    document.addEventListener('mousemove',function(e){
+      mouse.x=e.clientX;
+      mouse.y=e.clientY;
+    });
+ 
+    document.addEventListener('mouseleave',function(){
+      mouse.x=-9999;
+      mouse.y=-9999;
+    });
+ 
+    // Touch support
+    document.addEventListener('touchmove',function(e){
+      mouse.x=e.touches[0].clientX;
+      mouse.y=e.touches[0].clientY;
+    });
+ 
+    document.addEventListener('touchend',function(){
+      mouse.x=-9999;
+      mouse.y=-9999;
+    });
+ 
+    window.addEventListener('resize',function(){
+      resize();
+    });
+ 
+    init();
+    loop();
   })();
 </script>
-
+ 
 </body>
 </html>
+ 
