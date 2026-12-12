@@ -179,12 +179,17 @@ Umami adresi ve site kimliği verilirse açılır; verilmezse hiçbir şey gönd
 - Çekirdek ana dalda yaşar. Her model `model/<ad>` dalındadır ve ana dal +
   kendi tema klasöründen oluşur. Çekirdekteki düzeltmeler ana daldan model
   dallarına birleştirilir.
-- İlk üç model (öneri, Osman değiştirebilir):
-  1. **koyu** — bugünkü sayfanın elden geçirilmiş hali: koyu zemin, hareketli
-     geometrik arka plan, serif başlık.
-  2. **acik** — açık zemin, sade kurumsal görünüm, hareketsiz.
-  3. **geri-sayim** — açılış tarihine geri sayım yapan model; tarih ortam
-     ayarından gelir.
+- İlk iki model (Osman'ın kararı: koyu ve açık ayrı model değil, tek modelin
+  iki görünümü):
+  1. **klasik** (`model/klasik`) — bugünkü sayfanın elden geçirilmiş hali:
+     hareketli geometrik arka plan, serif başlık. Aynı yerleşimin koyu ve açık
+     görünümü vardır; ziyaretçinin sistem tercihine göre açılır, sayfada
+     değiştirme düğmesi bulunur. Varsayılan görünüm ortam ayarından
+     sabitlenebilir. (Düğme ve sabitleme: Claude'un kararı.)
+  2. **geri-sayim** (`model/geri-sayim`) — açılış tarihine geri sayım yapan,
+     yerleşimi klasikten farklı model; tarih ortam ayarından gelir. O da koyu
+     ve açık görünümü destekler. Tarih geçmişse sayaç yerine "çok yakında"
+     gösterilir. (Son iki cümle: Claude'un kararı.)
 - Proje adı, logo, başlık, açıklama, iletişim e-postası, konumlar ve vurgu
   rengi ortam ayarından değişir; proje başına dal çoğaltmak gerekmez.
 - Bütün modeller mobil uyumlu, klavyeyle kullanılabilir ve "hareketi azalt"
