@@ -278,13 +278,14 @@ const ACCEPTED = [
   '2027-01-21T10:00:00+03:00',
   '2027-01-21T07:00:00Z',
   '2027-01-21T07:00:00.000Z',
-  '2027-01-21T10:00:00.5-05:30',
+  '2027-01-21T10:00:00.500-05:30',
   '2027-01-21T10:00+03:00',
 ];
 const REJECTED = [
   '', '2027-01-21', '2027-01-21T10:00:00', '2027-01-21T10:00', '2027-01-21 10:00:00+03:00',
   '2027-01-21T10:00:00+0300', '2027-01-21T10:00:00+03', '2027-1-21T10:00:00Z', '2027-01-21t10:00:00z',
-  'March 1, 2027', 'Thu, 21 Jan 2027 07:00:00 GMT', '1800000000000', ' 2027-01-21T07:00:00Z',
+  '2027-01-21T07:00:00.5Z', '2027-01-21T07:00:00.12Z', '2027-01-21T07:00:00.1234Z',
+  '2027-01-21T10:00.000+03:00', 'March 1, 2027', 'Thu, 21 Jan 2027 07:00:00 GMT', '1800000000000', ' 2027-01-21T07:00:00Z',
 ];
 
 test('launch-date format accepts only full timestamps with an explicit offset', () => {
@@ -300,6 +301,18 @@ test('parseLaunch returns the instant for valid input and NaN otherwise', () => 
   for (const s of [...REJECTED, '2027-13-40T10:00:00Z', null, undefined, 42]) {
     assert.ok(Number.isNaN(parse(s)), `NaN for ${JSON.stringify(s)}`);
   }
+});
+
+test('a page whose script never renders falls back to "soon" on load, without a timer', () => {
+  const { 'page.html': page, 'login.html': login } = launchSources();
+  for (const tpl of [page, login]) {
+    const boot = tpl.match(/<script>([\s\S]*?)<\/script>/)[1];
+    assert.match(boot, /addEventListener\('load'/);
+  }
+  const css = readFileSync(join(THEME_DIR, 'assets', 'gate.css'), 'utf8');
+  assert.doesNotMatch(css, /@keyframes|animation:/);
+  const js = launchSources()['gate.js'];
+  assert.match(js, /catch \(e\) \{\s*root\.setAttribute\('data-state', 'soon'\)/);
 });
 
 test('boot scripts never show the counter: only gate.js switches to counting', () => {
@@ -337,5 +350,44 @@ test('login card has its own heading', () => {
   for (const lang of ['tr', 'en']) {
     const form = formHtml(render(theme.login, vars(theme, lang)), '/_gate/login');
     assert.match(form, new RegExp(`<h2[^>]*>${theme.texts[lang].login_form_title}</h2>`));
+  }
+});
+
+test('short language label comes from texts.json', () => {
+  const theme = load();
+  for (const lang of ['tr', 'en']) {
+    const html = render(theme.page, vars(theme, lang));
+    const short = theme.texts[lang].other_lang_short;
+    assert.ok(short, `${lang}.other_lang_short`);
+    assert.match(html, new RegExp(`<span class="tool__short"[^>]*>${short}</span>`));
+  }
+  const css = readFileSync(join(THEME_DIR, 'assets', 'gate.css'), 'utf8');
+  assert.doesNotMatch(css, /text-transform:\s*uppercase/);
+});
+
+test('form section is the #gate-form target with a scroll margin', () => {
+  const theme = load();
+  for (const flash of ['', 'sent']) {
+    const html = render(theme.page, vars(theme, 'tr', { flash }));
+    const ids = [...html.matchAll(/\bid="gate-form"/g)];
+    assert.equal(ids.length, 1);
+    const at = html.indexOf('id="gate-form"');
+    const open = html.lastIndexOf('<section', at);
+    const close = html.indexOf('</section>', at);
+    const section = html.slice(open, close);
+    assert.ok(open !== -1 && html.slice(open, at).indexOf('>') === -1, 'id is on the section tag');
+    assert.match(section, /action="\/_gate\/form"/);
+    assert.match(section, /data-status/);
+  }
+  const css = readFileSync(join(THEME_DIR, 'assets', 'gate.css'), 'utf8');
+  assert.match(css, /#gate-form\s*\{[^}]*scroll-margin-top/);
+});
+
+test('screen-reader sentence has a last-minute form', () => {
+  const theme = load();
+  for (const lang of ['tr', 'en']) {
+    const last = theme.texts[lang].remaining_sr_last;
+    assert.ok(last && !/\d/.test(last), `${lang}.remaining_sr_last`);
+    assert.ok(render(theme.page, vars(theme, lang)).includes(`data-last="${last}"`));
   }
 });

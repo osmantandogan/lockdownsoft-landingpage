@@ -59,7 +59,7 @@
   // Z or +HH:MM offset; anything else means "no date" and the page says
   // "soon". The same regex is in the boot scripts of page.html and
   // login.html: keep the three identical (test/model-theme.test.js checks).
-  var LAUNCH_FORMAT = /*launch-format*/ /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/;
+  var LAUNCH_FORMAT = /*launch-format*/ /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{3})?)?(?:Z|[+-]\d{2}:\d{2})$/;
   function parseLaunch(s) {
     return typeof s === 'string' && LAUNCH_FORMAT.test(s) ? Date.parse(s) : NaN;
   }
@@ -69,26 +69,78 @@
     return n < 10 ? '0' + n : String(n);
   }
 
-  function digits(el, text) {
+  /* Hero figures. The bundled serif has no tabular figures, so the layout
+     comes from the font's own ink metrics (canvas measureText):
+     - hours, minutes, seconds get a box as wide as the ink of their widest
+       possible value; the figures are right-aligned in it by their ink, so
+       the label always follows at the same gap and any slack sits in the
+       gutter before the unit. Nothing moves when they tick.
+     - days, on the left margin, get a box as wide as the current value's ink
+       and the first figure is hung so its ink starts exactly on the margin.
+       This reflows at most once a day. */
+  var RANGE = { hours: 24, minutes: 60, seconds: 60 };
+  var metrics = {};
+  var measureCtx = null;
+
+  function ink(family, text) {
+    var key = family + '|' + text;
+    if (!metrics[key]) {
+      if (!measureCtx) measureCtx = document.createElement('canvas').getContext('2d');
+      measureCtx.font = '400 100px ' + family;
+      var m = measureCtx.measureText(text);
+      metrics[key] = { left: -m.actualBoundingBoxLeft / 100, right: m.actualBoundingBoxRight / 100 };
+    }
+    return metrics[key];
+  }
+
+  function widest(family, unit) {
+    var key = family + '|widest|' + unit;
+    if (metrics[key] === undefined) {
+      var w = 0;
+      for (var v = 0; v < RANGE[unit]; v++) {
+        var k = ink(family, pad(v));
+        w = Math.max(w, k.right - k.left);
+      }
+      metrics[key] = w;
+    }
+    return metrics[key];
+  }
+
+  function setNumber(el, unit, text) {
     if (el.getAttribute('data-value') === text) return;
     el.setAttribute('data-value', text);
-    var cells = el.children;
-    if (cells.length !== text.length) {
+    var span = el.firstElementChild;
+    if (!span) {
       el.textContent = '';
-      for (var i = 0; i < text.length; i++) {
-        var c = document.createElement('span');
-        c.className = 'dg';
-        el.appendChild(c);
-      }
-      cells = el.children;
+      span = document.createElement('span');
+      span.className = 'ink';
+      el.appendChild(span);
     }
-    for (var j = 0; j < text.length; j++) {
-      if (cells[j].textContent !== text[j]) {
-        cells[j].textContent = text[j];
-        // The CSS uses this to move a narrow "1" towards its neighbour.
-        cells[j].setAttribute('data-d', text[j]);
-      }
-    }
+    span.textContent = text;
+    var family = getComputedStyle(el).fontFamily;
+    var k = ink(family, text);
+    var box = unit === 'days' ? k.right - k.left : widest(family, unit);
+    var shift = unit === 'days' ? -k.left : box - k.right;
+    el.style.width = box.toFixed(4) + 'em';
+    span.style.transform = 'translateX(' + shift.toFixed(4) + 'em)';
+  }
+
+  /* Launch moment in the visitor's time zone; the time part (hour, minute,
+     day period, zone) is joined with no-break spaces so "UTC" never ends up
+     alone on a line. */
+  function formatLaunch(lang, date) {
+    var fmt = new Intl.DateTimeFormat(lang, {
+      weekday: 'long', year: 'numeric', month: 'long', day: 'numeric',
+      hour: '2-digit', minute: '2-digit', timeZoneName: 'short'
+    });
+    if (!fmt.formatToParts) return fmt.format(date);
+    var out = '';
+    var inTime = false;
+    fmt.formatToParts(date).forEach(function (part) {
+      if (part.type === 'hour') inTime = true;
+      out += inTime && part.type === 'literal' ? part.value.replace(/\s/g, ' ') : part.value;
+    });
+    return out;
   }
 
   function setupCountdown() {
@@ -101,10 +153,7 @@
       var time = blocks[b].querySelector('[data-launch-time]');
       if (time && !isNaN(target)) {
         try {
-          time.textContent = new Intl.DateTimeFormat(lang, {
-            weekday: 'long', year: 'numeric', month: 'long', day: 'numeric',
-            hour: '2-digit', minute: '2-digit', timeZoneName: 'short'
-          }).format(new Date(target));
+          time.textContent = formatLaunch(lang, new Date(target));
         } catch (e) {
           time.textContent = new Date(target).toLocaleString();
         }
@@ -132,11 +181,13 @@
       return lbl ? v + ' ' + lbl.getAttribute(v === 1 ? 'data-one' : 'data-many') : String(v);
     }
 
-    /* Ruler scale: days until the last day, then hours, minutes, seconds.
-       `major` is the taller tick: a week, 6 hours, 15 minutes, 15 seconds. */
+    /* Ruler scale: days, then hours for the last three days, then minutes
+       and seconds. `major` is the taller tick: a week, 6 hours, 15 minutes,
+       15 seconds. */
     function scale(parts) {
-      if (parts.days > 0) return { n: parts.days + 1, major: 7 };
-      if (parts.hours > 0) return { n: parts.hours + 1, major: 6 };
+      var hours = parts.days * 24 + parts.hours;
+      if (parts.days >= 3) return { n: parts.days + 1, major: 7 };
+      if (hours > 0) return { n: hours + 1, major: 6 };
       if (parts.minutes > 0) return { n: parts.minutes + 1, major: 15 };
       return { n: parts.seconds + 1, major: 15 };
     }
@@ -161,7 +212,7 @@
           var u = block.querySelector('[data-unit="' + unit + '"]');
           if (!u) continue;
           var v = parts[unit];
-          digits(u.querySelector('[data-num]'), unit === 'days' ? String(v) : pad(v));
+          setNumber(u.querySelector('[data-num]'), unit, unit === 'days' ? String(v) : pad(v));
           var lbl = u.querySelector('.lbl');
           var word = lbl.getAttribute(v === 1 ? 'data-one' : 'data-many');
           if (lbl.textContent !== word) lbl.textContent = word;
@@ -180,7 +231,7 @@
         // Polite, and at most once per minute.
         var sr = blocks[k].querySelector('[data-count-sr]');
         if (sr && minuteKey !== lastMinute) {
-          sr.textContent = sr.getAttribute('data-template')
+          sr.textContent = minuteKey === '0:0:0' ? sr.getAttribute('data-last') : sr.getAttribute('data-template')
             .replace('{days}', phrase(blocks[k], 'days', parts.days))
             .replace('{hours}', phrase(blocks[k], 'hours', parts.hours))
             .replace('{minutes}', phrase(blocks[k], 'minutes', parts.minutes));
@@ -188,15 +239,33 @@
       }
       lastMinute = minuteKey;
       // Wake just after the next whole second of the remaining time.
-      timer = setTimeout(render, (left % 1000) + 20);
+      timer = setTimeout(tick, (left % 1000) + 20);
     }
 
-    render();
+    function tick() {
+      try {
+        render();
+      } catch (e) {
+        root.setAttribute('data-state', 'soon');
+      }
+    }
+
+    tick();
+    // Re-measure the figures once the web font has arrived.
+    if (document.fonts && document.fonts.addEventListener) {
+      document.fonts.addEventListener('loadingdone', function () {
+        metrics = {};
+        var nums = document.querySelectorAll('[data-num]');
+        for (var i = 0; i < nums.length; i++) nums[i].removeAttribute('data-value');
+        if (timer !== null) clearTimeout(timer);
+        tick();
+      });
+    }
     // Timers are throttled in background tabs; catch up when visible again.
     document.addEventListener('visibilitychange', function () {
       if (document.visibilityState === 'visible' && timer !== null) {
         clearTimeout(timer);
-        render();
+        tick();
       }
     });
   }
@@ -289,6 +358,10 @@
   }
 
   setupScheme();
-  setupCountdown();
+  try {
+    setupCountdown();
+  } catch (e) {
+    root.setAttribute('data-state', 'soon');
+  }
   setupForm();
 })();

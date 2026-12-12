@@ -201,7 +201,7 @@ main { flex: 1 0 auto; }
 .tool:hover { background: color-mix(in srgb, var(--ink) 8%, transparent); }
 .tool--icon { width: 2.5rem; padding: 0; }
 .tool[hidden] { display: none; }
-.tool__short { display: none; text-transform: uppercase; letter-spacing: 0.04em; }
+.tool__short { display: none; letter-spacing: 0.04em; }
 
 .icon {
   width: 1.25rem;
@@ -255,24 +255,19 @@ main { flex: 1 0 auto; }
   white-space: nowrap;
 }
 
-.num { display: inline-flex; letter-spacing: -0.01em; }
-/* Fixed-width digit cells: the bundled fonts have no tabular figures,
-   so every digit gets the same box and the line never shifts. The cell is
-   the typical figure width (0.42em; "0" and "8" overhang slightly into
-   their side bearings). The "1" is far narrower (0.25em): at the start or
-   end of a number it is set flush against its neighbour, so the figures
-   keep the font's own spacing and the slack falls outside the number.
-   Only the glyph moves, never the box. */
-.num .dg {
+.num {
+  /* Width and figure offset are set by gate.js from the font's ink metrics:
+     see setNumber(). */
   display: inline-block;
-  width: 0.42em;
-  text-align: center;
+  white-space: nowrap;
+  /* The one gap between a number's ink and its label, growing with the
+     figures so it reads the same at every size. */
+  margin-right: max(0.4rem, 0.05em);
 }
-.num .dg[data-d="1"]:first-child:not(:last-child) { transform: translateX(0.085em); }
-.num .dg[data-d="1"]:last-child:not(:first-child) { transform: translateX(-0.085em); }
+.num .ink { display: inline-block; }
 
 .lbl {
-  margin-left: 0.4rem;
+  margin-left: 0;
   font-family: 'DM Sans', system-ui, sans-serif;
   font-size: clamp(0.9375rem, 1.15vw, 1.0625rem);
   font-weight: 500;
@@ -348,14 +343,13 @@ main { flex: 1 0 auto; }
 /* State: the counter shows only once gate.js has filled it in
    (data-state="count"). Without JS, or with an invalid or past date, the
    page says "soon". While a valid date waits for gate.js ("pending") the
-   soon text is held back briefly; if the script never renders, it appears. */
-:root:not([data-state="count"]) .count { display: none; }
-:root[data-state="count"] .soon { display: none; }
-:root[data-state="pending"] .soon {
-  visibility: hidden;
-  animation: gate-fallback 0s linear 2s forwards;
-}
-@keyframes gate-fallback { to { visibility: visible; } }
+   counter's space is reserved; if gate.js has not rendered by the window's
+   load event, the boot script switches to "soon". */
+:root:not([data-state="count"]):not([data-state="pending"]) .count { display: none; }
+:root[data-state="count"] .soon,
+:root[data-state="pending"] .soon { display: none; }
+/* Pending: the counter's space is held, so nothing moves when it appears. */
+:root[data-state="pending"] .count { visibility: hidden; }
 
 .soon { margin-top: clamp(0.5rem, 2vh, 1.25rem); }
 .soon__text {
@@ -375,6 +369,7 @@ main { flex: 1 0 auto; }
 
 /* ---- Contact -------------------------------------------------------- */
 
+#gate-form { scroll-margin-top: 1.5rem; }
 .contact {
   display: grid;
   grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
@@ -588,7 +583,6 @@ input[aria-invalid="true"]:focus-visible, textarea[aria-invalid="true"]:focus-vi
 @media (max-width: 480px) {
   .form__row { grid-template-columns: minmax(0, 1fr); }
   .tool { padding: 0 0.55rem; font-size: 0.875rem; }
-  .lbl { margin-left: 0.3rem; }
 }
 
 @media (max-width: 400px) {
