@@ -4,7 +4,7 @@ import { sign, verify } from './tokens.js';
 import { clientIp } from './clientip.js';
 import { createLimiter } from './ratelimit.js';
 import { render } from './theme.js';
-import { isFormBody, readBody } from './body.js';
+import { isFormBody, readBody, splitUrl, send, redirect, track } from './http.js';
 import { pageVars, targetFor } from './server.js';
 
 const COOKIE_NAME = 'gate_session';
@@ -12,12 +12,6 @@ const BODY_LIMIT = 8 * 1024;
 
 /** Login lockout: 5 failures per IP within 15 minutes. */
 export const LOGIN_LIMIT = Object.freeze({ max: 5, windowMs: 15 * 60 * 1000 });
-
-function pathOf(url) {
-  const raw = typeof url === 'string' ? url : '/';
-  const q = raw.indexOf('?');
-  return q === -1 ? raw : raw.slice(0, q);
-}
 
 /** Raw value of the first `gate_session` cookie, or null. */
 function readCookie(header) {
@@ -29,21 +23,6 @@ function readCookie(header) {
   return null;
 }
 
-function send(req, res, status, body, headers = {}) {
-  res.writeHead(status, {
-    'Content-Type': 'text/plain; charset=utf-8',
-    'Cache-Control': 'no-store',
-    'Content-Length': Buffer.byteLength(body),
-    ...headers,
-  });
-  res.end(req.method === 'HEAD' ? undefined : body);
-}
-
-function redirect(res, location, headers = {}) {
-  res.writeHead(303, { Location: location, 'Cache-Control': 'no-store', 'Content-Length': 0, ...headers });
-  res.end();
-}
-
 /**
  * Login, logout and session reading. `deps = {theme, limiter, umami, now}`;
  * `limiter` defaults to LOGIN_LIMIT on `now`, `umami` to a no-op, `now` to
@@ -53,15 +32,6 @@ export function createAuth(config, { theme, limiter, umami, now = Date.now } = {
   const attempts = limiter ?? createLimiter({ ...LOGIN_LIMIT, now });
   const enabled = config.users.size > 0 && typeof config.sessionSecret === 'string';
   let dummyHash = null;
-
-  function track(req, name) {
-    try {
-      const r = umami?.track?.(req, name);
-      if (r && typeof r.then === 'function') r.then(null, () => {});
-    } catch {
-      // Analytics must never affect login.
-    }
-  }
 
   function cookie(value, maxAgeSeconds) {
     let c = `${COOKIE_NAME}=${value}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAgeSeconds}`;
@@ -125,7 +95,7 @@ export function createAuth(config, { theme, limiter, umami, now = Date.now } = {
     // Record the attempt before checking so parallel guesses cannot exceed
     // the limit; a success clears the count, so only failures remain.
     if (!attempts.hit(ip).allowed) {
-      track(req, 'login_locked');
+      track(umami, req, 'login_locked');
       renderLogin(req, res, 429, 'locked');
       return;
     }
@@ -133,12 +103,12 @@ export function createAuth(config, { theme, limiter, umami, now = Date.now } = {
     const username = fields.get('username') ?? '';
     const password = fields.get('password') ?? '';
     if (!(await checkCredentials(username, password))) {
-      track(req, 'login_failed');
+      track(umami, req, 'login_failed');
       renderLogin(req, res, 401, 'invalid');
       return;
     }
     attempts.reset(ip);
-    track(req, 'login_ok');
+    track(umami, req, 'login_ok');
     const token = sign({ u: username, exp: now() + config.sessionMs }, config.sessionSecret);
     const location = targetFor(config, req) !== null ? '/' : '/_gate/submissions';
     redirect(res, location, { 'Set-Cookie': cookie(token, Math.floor(config.sessionMs / 1000)) });
@@ -146,7 +116,7 @@ export function createAuth(config, { theme, limiter, umami, now = Date.now } = {
 
   /** Handles /_gate/login and /_gate/logout; resolves false for other paths. */
   async function handle(req, res) {
-    const path = pathOf(req.url);
+    const { path } = splitUrl(req.url);
     if (path === '/_gate/logout') {
       if (req.method !== 'GET' && req.method !== 'HEAD') {
         send(req, res, 405, 'Method Not Allowed\n', { Allow: 'GET, HEAD' });

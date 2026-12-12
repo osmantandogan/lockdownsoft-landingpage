@@ -33,6 +33,7 @@ export function openStore(dataDir) {
   );
   const listStmt = db.prepare('SELECT * FROM submissions ORDER BY created_at DESC, id DESC LIMIT ?');
   const listAllStmt = db.prepare('SELECT * FROM submissions ORDER BY created_at DESC, id DESC');
+  const countStmt = db.prepare('SELECT COUNT(*) AS n FROM submissions');
   const statusStmt = db.prepare('UPDATE submissions SET mail_status = ? WHERE id = ?');
   const purgeStmt = db.prepare('DELETE FROM submissions WHERE created_at < ?');
 
@@ -46,6 +47,10 @@ export function openStore(dataDir) {
     list({ limit = 500 } = {}) {
       const rows = limit === Infinity ? listAllStmt.all() : listStmt.all(limit);
       return rows.map((r) => ({ ...r }));
+    },
+    /** Number of stored rows. */
+    count() {
+      return Number(countStmt.get().n);
     },
     setMailStatus(id, status) {
       statusStmt.run(status, id);

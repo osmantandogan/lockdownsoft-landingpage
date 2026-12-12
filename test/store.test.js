@@ -74,7 +74,9 @@ test('purgeOlderThan removes only rows older than the cut-off', async (t) => {
   store.insert(row({ name: 'old', created_at: now - 366 * DAY_MS }));
   store.insert(row({ name: 'recent', created_at: now - 300 * DAY_MS }));
   store.insert(row({ name: 'today', created_at: now }));
+  assert.equal(store.count(), 4);
   assert.equal(store.purgeOlderThan(365 * DAY_MS), 2);
+  assert.equal(store.count(), 2);
   assert.deepEqual(store.list().map((r) => r.name), ['today', 'recent']);
   assert.equal(store.purgeOlderThan(365 * DAY_MS), 0);
 });

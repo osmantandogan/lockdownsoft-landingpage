@@ -144,18 +144,25 @@ test('without SMTP the row is marked disabled and no mail is sent', async (t) =>
   assert.equal(ctx.mailed.length, 0);
 });
 
-test('mailer that rejects: response still success, row marked failed, log has id only', async (t) => {
-  const mailer = { send: async () => { throw new Error('smtp exploded'); } };
+test('mailer that rejects: response still success, row marked failed, log has id and codes only', async (t) => {
+  const err = Object.assign(new Error('550 mailbox sukru@example.com unavailable'), { code: 'EENVELOPE', responseCode: 550 });
+  const mailer = { send: async () => { throw err; } };
   const ctx = await setup(t, { env: { SMTP_HOST: 'smtp.example.com' }, mailer });
   const res = await post(ctx, valid(), JSON_ACCEPT);
   assert.equal(res.status, 200);
   assert.deepEqual(JSON.parse(res.body), { ok: true });
   await waitFor(() => ctx.store.list()[0].mail_status === 'failed');
   const id = ctx.store.list()[0].id;
-  assert.equal(ctx.logs.length, 1);
-  assert.match(ctx.logs[0], new RegExp(`\\b${id}\\b`));
-  assert.match(ctx.logs[0], /smtp exploded/);
-  assert.doesNotMatch(ctx.logs[0], /sukru|Şükrü|Merhaba/);
+  assert.deepEqual(ctx.logs, [`gate: mail for submission ${id} failed (EENVELOPE 550)`]);
+});
+
+test('mail failure without codes logs the error name only', async (t) => {
+  const mailer = { send: async () => { throw new TypeError('to sukru@example.com'); } };
+  const ctx = await setup(t, { env: { SMTP_HOST: 'smtp.example.com' }, mailer });
+  await post(ctx, valid(), JSON_ACCEPT);
+  await waitFor(() => ctx.logs.length === 1);
+  const id = ctx.store.list()[0].id;
+  assert.deepEqual(ctx.logs, [`gate: mail for submission ${id} failed (TypeError)`]);
 });
 
 test('honeypot post looks like success, stores and sends nothing', async (t) => {
@@ -284,6 +291,43 @@ test('submissions with session: escaped table, newest first, links', async (t) =
     headers: { Cookie: SESSION_COOKIE, 'Accept-Language': 'en' },
   });
   assert.match(en.body, /<html lang="en"/);
+});
+
+test('submissions page shows the real total and a note when cut; CSV has every row', async (t) => {
+  const ctx = await setup(t);
+  const base = Date.UTC(2026, 0, 1);
+  for (let i = 0; i < 502; i++) {
+    ctx.store.insert({
+      project: PROJECT, name: `n${i}`, email: 'a@example.com', message: 'm', ip: '1.1.1.1',
+      user_agent: '', lang: 'en', created_at: base + i * 1000, mail_status: 'sent',
+    });
+  }
+  const page = await request(ctx.gate.port, {
+    path: '/_gate/submissions', headers: { Cookie: SESSION_COOKIE, 'Accept-Language': 'en' },
+  });
+  assert.match(page.body, /<h1>Form submissions \(502\)<\/h1>/);
+  assert.match(page.body, /Only the latest 500 submissions are shown; the CSV contains all of them\./);
+  assert.equal((page.body.match(/<tr><td class="date">/g) ?? []).length, 500);
+  assert.ok(!page.body.includes('>n0<') && !page.body.includes('>n1<'), 'oldest two cut');
+  const tr = await request(ctx.gate.port, {
+    path: '/_gate/submissions', headers: { Cookie: SESSION_COOKIE, 'Accept-Language': 'tr' },
+  });
+  assert.match(tr.body, /Yalnızca en yeni 500 gönderim gösteriliyor; CSV dosyası tümünü içerir\./);
+  const csv = await request(ctx.gate.port, { path: '/_gate/submissions.csv', headers: { Cookie: SESSION_COOKIE } });
+  assert.equal(csv.body.slice(1).trimEnd().split('\r\n').length, 503);
+});
+
+test('submissions page has no cut note when everything fits', async (t) => {
+  const ctx = await setup(t);
+  ctx.store.insert({
+    project: PROJECT, name: 'x', email: 'a@example.com', message: 'm', ip: '1.1.1.1',
+    user_agent: '', lang: 'en', created_at: Date.UTC(2026, 0, 1), mail_status: 'sent',
+  });
+  const page = await request(ctx.gate.port, {
+    path: '/_gate/submissions', headers: { Cookie: SESSION_COOKIE, 'Accept-Language': 'en' },
+  });
+  assert.match(page.body, /\(1\)<\/h1>/);
+  assert.doesNotMatch(page.body, /class="note"/);
 });
 
 test('CSV: BOM, header, RFC 4180 quoting, formula cells prefixed', async (t) => {

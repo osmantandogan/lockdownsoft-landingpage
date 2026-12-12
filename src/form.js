@@ -2,12 +2,13 @@ import { randomBytes } from 'node:crypto';
 import { clientIp } from './clientip.js';
 import { createLimiter } from './ratelimit.js';
 import { render, pickLang, escapeHtml } from './theme.js';
-import { isFormBody, readBody } from './body.js';
+import { isFormBody, readBody, splitUrl, send, redirect, track, errorMessage } from './http.js';
 import { checkSubmission, formToken, FORM_LIMIT } from './spam.js';
 import { pageVars } from './server.js';
 
 const BODY_LIMIT = 64 * 1024;
 const USER_AGENT_MAX = 512;
+const PAGE_LIMIT = 500;
 const CSV_COLUMNS = ['id', 'created_at', 'project', 'name', 'email', 'message', 'lang', 'ip', 'mail_status'];
 const FORMULA_START = /^[=+\-@\t]/;
 
@@ -30,6 +31,7 @@ const LABELS = {
     csv: 'CSV indir',
     logout: 'Çıkış',
     empty: 'Henüz gönderim yok.',
+    cut: (n) => `Yalnızca en yeni ${n} gönderim gösteriliyor; CSV dosyası tümünü içerir.`,
     status: { sent: 'gönderildi', failed: 'başarısız', disabled: 'kapalı', pending: 'bekliyor' },
   },
   en: {
@@ -42,6 +44,7 @@ const LABELS = {
     csv: 'Download CSV',
     logout: 'Log out',
     empty: 'No submissions yet.',
+    cut: (n) => `Only the latest ${n} submissions are shown; the CSV contains all of them.`,
     status: { sent: 'sent', failed: 'failed', disabled: 'disabled', pending: 'pending' },
   },
 };
@@ -63,6 +66,7 @@ th { background: var(--head); font-weight: 600; }
 td.msg { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 16rem; }
 td.date, td.mail { white-space: nowrap; color: var(--muted); font-size: .9em; }
 .failed { color: #c62828; }
+.note { color: var(--muted); }
 @media (max-width: 640px) {
   thead { display: none; }
   table, tbody, tr, td { display: block; width: 100%; }
@@ -72,34 +76,18 @@ td.date, td.mail { white-space: nowrap; color: var(--muted); font-size: .9em; }
 }
 `;
 
-function pathOf(url) {
-  const raw = typeof url === 'string' ? url : '/';
-  const q = raw.indexOf('?');
-  return q === -1 ? raw : raw.slice(0, q);
-}
-
-function errorMessage(err) {
-  return err instanceof Error ? err.message : String(err);
-}
-
 function wantsJson(req) {
   const accept = req.headers.accept;
   return typeof accept === 'string' && accept.toLowerCase().includes('application/json');
 }
 
-function send(req, res, status, body, headers = {}) {
-  res.writeHead(status, {
-    'Content-Type': 'text/plain; charset=utf-8',
-    'Cache-Control': 'no-store',
-    'Content-Length': Buffer.byteLength(body),
-    ...headers,
-  });
-  res.end(req.method === 'HEAD' ? undefined : body);
-}
-
-function redirect(res, location) {
-  res.writeHead(303, { Location: location, 'Cache-Control': 'no-store', 'Content-Length': 0 });
-  res.end();
+/**
+ * SMTP error identifiers only: the message text can quote e-mail addresses.
+ */
+function mailErrorCode(err) {
+  const parts = [err?.code, err?.responseCode].filter((v) => typeof v === 'string' || typeof v === 'number');
+  if (parts.length > 0) return parts.map((v) => String(v).replace(/[^\w.-]/g, '')).join(' ');
+  return typeof err?.name === 'string' ? err.name.replace(/[^\w.-]/g, '') : 'unknown error';
 }
 
 function isoDate(ms) {
@@ -119,10 +107,10 @@ export function toCsv(rows) {
   for (const row of rows) {
     lines.push(CSV_COLUMNS.map((c) => csvCell(c === 'created_at' ? isoDate(row[c]) : row[c])).join(','));
   }
-  return `﻿${lines.join('\r\n')}\r\n`;
+  return `\uFEFF${lines.join('\r\n')}\r\n`;
 }
 
-function submissionsPage(rows, lang) {
+function submissionsPage(rows, total, lang) {
   const L = LABELS[lang];
   const body = rows.length === 0
     ? `<p>${escapeHtml(L.empty)}</p>`
@@ -150,8 +138,8 @@ ${rows.map((r) => {
 <style>${PAGE_CSS}</style>
 </head>
 <body>
-<header><h1>${escapeHtml(L.title)} (${rows.length})</h1><a href="/_gate/submissions.csv">${escapeHtml(L.csv)}</a><a href="/_gate/logout">${escapeHtml(L.logout)}</a></header>
-${body}
+<header><h1>${escapeHtml(L.title)} (${total})</h1><a href="/_gate/submissions.csv">${escapeHtml(L.csv)}</a><a href="/_gate/logout">${escapeHtml(L.logout)}</a></header>
+${rows.length < total ? `<p class="note">${escapeHtml(L.cut(rows.length))}</p>\n` : ''}${body}
 </body>
 </html>
 `;
@@ -180,15 +168,6 @@ export function createForm(config, {
   // Without a session secret the timestamp token still needs a key; one per
   // process is enough since tokens only live for a day.
   const secret = config.sessionSecret ?? randomBytes(32).toString('base64url');
-
-  function track(req, name, data) {
-    try {
-      const r = data === undefined ? umami?.track?.(req, name) : umami?.track?.(req, name, data);
-      if (r && typeof r.then === 'function') r.then(null, () => {});
-    } catch {
-      // Analytics must never affect the form.
-    }
-  }
 
   function formTs() {
     return formToken(now(), secret);
@@ -221,7 +200,7 @@ export function createForm(config, {
       () => setStatus(row.id, 'sent'),
       (err) => {
         setStatus(row.id, 'failed');
-        log(`gate: mail for submission ${row.id} failed: ${errorMessage(err)}`);
+        log(`gate: mail for submission ${row.id} failed (${mailErrorCode(err)})`);
       },
     );
   }
@@ -258,7 +237,7 @@ export function createForm(config, {
     const t = now();
     const result = await checkSubmission({ fields, ip, now: t }, { config, limiter: budget, fetchImpl, secret });
     if (!result.ok) {
-      if (result.layer !== 'invalid') track(req, 'spam_blocked', { layer: result.layer });
+      if (result.layer !== 'invalid') track(umami, req, 'spam_blocked', { layer: result.layer });
       if (result.layer === 'honeypot') respondSuccess(req, res);
       else respondError(req, res, result.layer);
       return;
@@ -277,7 +256,7 @@ export function createForm(config, {
     };
     row.id = store.insert(row);
     respondSuccess(req, res);
-    track(req, 'form_sent');
+    track(umami, req, 'form_sent');
     if (mailOn) deliver(row);
   }
 
@@ -307,7 +286,7 @@ export function createForm(config, {
       });
       return;
     }
-    const html = submissionsPage(store.list(), pickLang(req));
+    const html = submissionsPage(store.list({ limit: PAGE_LIMIT }), store.count(), pickLang(req));
     send(req, res, 200, html, {
       ...PRIVATE_HEADERS,
       'Content-Type': 'text/html; charset=utf-8',
@@ -317,7 +296,7 @@ export function createForm(config, {
 
   /** Handles the form and submissions routes; resolves false for other paths. */
   async function handle(req, res) {
-    const path = pathOf(req.url);
+    const { path } = splitUrl(req.url);
     if (path === '/_gate/form') {
       if (req.method !== 'POST') {
         send(req, res, 405, 'Method Not Allowed\n', { Allow: 'POST' });

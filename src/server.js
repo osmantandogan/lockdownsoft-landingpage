@@ -2,6 +2,7 @@ import http from 'node:http';
 import { createReadStream } from 'node:fs';
 import { extname } from 'node:path';
 import { render, pickLang, escapeHtml } from './theme.js';
+import { splitUrl, errorMessage, send } from './http.js';
 
 const GATE_PREFIX = '/_gate/';
 const ASSET_PREFIX = '/_gate/assets/';
@@ -28,17 +29,6 @@ const CONTENT_TYPES = {
   '.ttf': 'font/ttf',
   '.otf': 'font/otf',
 };
-
-/** One-line message of an error, never request data. */
-function errorMessage(err) {
-  return err instanceof Error ? err.message : String(err);
-}
-
-function splitUrl(url) {
-  const raw = typeof url === 'string' ? url : '/';
-  const q = raw.indexOf('?');
-  return q === -1 ? { path: raw, query: '' } : { path: raw.slice(0, q), query: raw.slice(q + 1) };
-}
 
 function hostOf(req) {
   const raw = req.headers?.host;
@@ -120,19 +110,9 @@ function isGatePath(path) {
   return path === '/_gate' || path.startsWith(GATE_PREFIX);
 }
 
-function sendText(req, res, status, text, headers = {}) {
-  res.writeHead(status, {
-    'Content-Type': 'text/plain; charset=utf-8',
-    'Cache-Control': 'no-store',
-    'Content-Length': Buffer.byteLength(text),
-    ...headers,
-  });
-  res.end(req.method === 'HEAD' ? undefined : text);
-}
-
 function serveAsset(theme, req, res, rawPath) {
   if (req.method !== 'GET' && req.method !== 'HEAD') {
-    sendText(req, res, 405, 'Method Not Allowed\n', { Allow: 'GET, HEAD' });
+    send(req, res, 405, 'Method Not Allowed\n', { Allow: 'GET, HEAD' });
     return;
   }
   let name;
@@ -143,12 +123,12 @@ function serveAsset(theme, req, res, rawPath) {
   }
   const file = name === null ? null : theme.assetPath(name);
   if (file === null) {
-    sendText(req, res, 404, 'Not Found\n');
+    send(req, res, 404, 'Not Found\n');
     return;
   }
   const stream = createReadStream(file);
   stream.on('error', () => {
-    if (!res.headersSent) sendText(req, res, 404, 'Not Found\n');
+    if (!res.headersSent) send(req, res, 404, 'Not Found\n');
     else res.destroy();
   });
   stream.on('open', () => {
@@ -239,7 +219,7 @@ export function createServer(config, deps) {
     const { path } = splitUrl(req.url);
 
     if (path === '/_gate/health' && (req.method === 'GET' || req.method === 'HEAD')) {
-      sendText(req, res, 200, 'ok');
+      send(req, res, 200, 'ok');
       return;
     }
 
@@ -260,7 +240,7 @@ export function createServer(config, deps) {
       for (const handler of [deps.auth, deps.form]) {
         if (handler?.handle && await handler.handle(req, res)) return;
       }
-      sendText(req, res, 404, 'Not Found\n');
+      send(req, res, 404, 'Not Found\n');
       return;
     }
 
@@ -276,7 +256,7 @@ export function createServer(config, deps) {
   const server = http.createServer((req, res) => {
     handle(req, res).catch((err) => {
       log(`gate: request handler failed: ${errorMessage(err)}`);
-      if (!res.headersSent) sendText(req, res, 500, 'Internal Server Error\n');
+      if (!res.headersSent) send(req, res, 500, 'Internal Server Error\n');
       else res.destroy();
     });
   });
