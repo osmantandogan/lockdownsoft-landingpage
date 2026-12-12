@@ -75,7 +75,7 @@ test('fixture theme exercises the whole contract', () => {
   const { page, login } = loadTheme(FIXTURE);
   for (const s of ['{{t_title}}', '{{{locations_html}}}', '{{#flash}}', 'name="name"',
     'name="email"', 'name="message"', 'name="website"', 'name="ts"', '{{form_ts}}',
-    'name="cf-turnstile-response"', 'action="/_gate/form"', '{{#show_login}}']) {
+    'name="cf-turnstile-response"', 'action="/_gate/form"', '{{#show_login}}', 'id="gate-form"']) {
     assert.ok(page.includes(s), `page.html missing ${s}`);
   }
   for (const s of ['action="/_gate/login"', 'name="username"', 'name="password"', '{{#login_error}}']) {

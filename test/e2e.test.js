@@ -96,7 +96,7 @@ test('visitor, form, login, proxy and submissions work end to end; Umami sees ev
     body,
   });
   assert.equal(posted.status, 303);
-  assert.equal(posted.headers.location, '/?sent=1');
+  assert.equal(posted.headers.location, '/?sent=1#gate-form');
   const rows = gate.store.list();
   assert.equal(rows.length, 1);
   assert.equal(rows[0].email, SUBMISSION.email);

@@ -175,7 +175,7 @@ export function createForm(config, {
 
   function respondSuccess(req, res) {
     if (wantsJson(req)) send(req, res, 200, '{"ok":true}', { 'Content-Type': 'application/json; charset=utf-8' });
-    else redirect(res, '/?sent=1');
+    else redirect(res, '/?sent=1#gate-form');
   }
 
   function respondError(req, res, layer, headers = {}) {

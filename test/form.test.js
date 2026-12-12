@@ -129,11 +129,11 @@ test('valid post (JSON) stores exactly one row with project, ip and lang, then m
   assert.equal(ctx.events[0][2], undefined, 'no form contents sent to analytics');
 });
 
-test('valid post (HTML) redirects to /?sent=1', async (t) => {
+test('valid post (HTML) redirects to /?sent=1#gate-form', async (t) => {
   const ctx = await setup(t);
   const res = await post(ctx, valid());
   assert.equal(res.status, 303);
-  assert.equal(res.headers.location, '/?sent=1');
+  assert.equal(res.headers.location, '/?sent=1#gate-form');
   assert.equal(ctx.store.list().length, 1);
 });
 
@@ -172,7 +172,7 @@ test('honeypot post looks like success, stores and sends nothing', async (t) => 
   assert.deepEqual(JSON.parse(json.body), { ok: true });
   const html = await post(ctx, valid({ website: 'http://spam.example' }));
   assert.equal(html.status, 303);
-  assert.equal(html.headers.location, '/?sent=1');
+  assert.equal(html.headers.location, '/?sent=1#gate-form');
   assert.equal(ctx.store.list().length, 0);
   assert.equal(ctx.mailed.length, 0);
   assert.deepEqual(ctx.events.map((e) => [e[1], e[2]]), [
