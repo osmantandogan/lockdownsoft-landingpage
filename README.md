@@ -298,7 +298,7 @@ bekliyor ya da kapalı (SMTP ayarlı değil).
 | `INSECURE_COOKIES` | `true` yalnızca kendi bilgisayarında http ile denerken. Canlıda hep `false`. | `false` |
 | `TRUST_PROXY_HOPS` | Önde kaç vekil sunucu var. Coolify tek başına: `1`. Önde ayrıca Cloudflare (turuncu bulut) varsa: `2`. | `1` |
 | `BYPASS_PATHS` | Girişsiz geçecek adresler, virgülle; sonda `*` olabilir (bölüm 6). | `/api/webhooks/*` |
-| `MAINTENANCE_STATUS` | Bakım sayfasının yanıt kodu. Boşsa: yazılım varsa 503, yoksa 200. | `503` |
+| `MAINTENANCE_STATUS` | Bakım sayfasının yanıt kodu. Yalnızca `200` ya da `500`–`599` arası kabul edilir; başka bir değerde servis başlamaz. Boşsa: yazılım varsa 503, yoksa 200. | `503` |
 | `RETRY_AFTER` | 503 yanıtında arama motorlarına "şu kadar saniye sonra tekrar gel". | `3600` |
 | `THEME_DIR` | Tema klasörü. Model dallarında değiştirmeye gerek yok. | `./theme` |
 | `DATA_DIR` | Form kayıtlarının durduğu klasör. Docker'da `/data` (değiştirmeyin). | `/data` |
@@ -308,7 +308,7 @@ bekliyor ya da kapalı (SMTP ayarlı değil).
 | `ACCENT_COLOR` | Vurgu rengi (`#` ile başlayan renk kodu). | `#e4572e` |
 | `DEFAULT_SCHEME` | Açılış görünümü: `auto` (ziyaretçinin tercihi), `dark` ya da `light`. | `auto` |
 | `LAUNCH_DATE` | Geri sayım modelinde açılış tarihi ve saati. Yerel saati, sonuna saat farkıyla birlikte yazın; Türkiye için fark `+03:00`'tür (saniye isteğe bağlı). Yalnızca tarih (`2027-03-01`) ya da farksız saat (`2027-03-01T09:00`) kabul edilmez; servis başlamaz. | `2027-03-01T09:00:00+03:00` |
-| `TEXT_<ANAHTAR>_TR` / `TEXT_<ANAHTAR>_EN` | Temadaki herhangi bir metni değiştirir. Anahtarlar temanın `texts.json` dosyasındadır. | `TEXT_TITLE_TR=Çok yakında` |
+| `TEXT_<ANAHTAR>_TR` / `TEXT_<ANAHTAR>_EN` | Temadaki herhangi bir metni değiştirir. Anahtarlar temanın `texts.json` dosyasındadır. Boş bırakılan değer yok sayılır, temanın kendi metni kullanılır. | `TEXT_TITLE_TR=Çok yakında` |
 | `RETENTION_DAYS` | Form kayıtlarının kaç gün sonra silineceği. | `365` |
 | `NOTIFY_EMAIL` | Form bildirimlerinin gideceği adres. | `info@lockdownsoft.tech` |
 | `SMTP_HOST` | E-posta sunucusu. Boşsa bildirim e-postası gönderilmez. | `smtp.hostinger.com` |
