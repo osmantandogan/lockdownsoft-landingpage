@@ -124,6 +124,16 @@ test('visible inputs are labelled', () => {
   }
 });
 
+test('privacy note sits inside the contact form in both languages', () => {
+  for (const lang of ['tr', 'en']) {
+    const note = theme.texts[lang].privacy_note;
+    assert.equal(typeof note, 'string', `${lang}.privacy_note missing`);
+    const html = page({}, lang);
+    assert.ok(formBlock(html, '/_gate/form').includes(render('{{n}}', { n: note })), `${lang} note not in form`);
+  }
+  assert.notEqual(theme.texts.tr.privacy_note, theme.texts.en.privacy_note);
+});
+
 test('login link only when show_login is set', () => {
   assert.match(page({ show_login: '1' }), /href="\/_gate\/login"/);
   assert.doesNotMatch(page({ show_login: '' }), /\/_gate\/login/);

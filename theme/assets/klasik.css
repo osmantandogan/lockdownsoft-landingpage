@@ -509,6 +509,14 @@ textarea[aria-invalid="true"] { border-color: var(--danger); }
 .button:focus-visible { border-radius: 999px; }
 .button[aria-disabled="true"] { opacity: .6; cursor: progress; }
 
+.privacy-note {
+  margin-top: -.25rem;
+  color: var(--quiet);
+  font-size: .75rem;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
 /* Form status: one message per state; the right one is shown by data-flash
    (set by the server for plain POSTs, by klasik.js otherwise). */
 .form-status {
