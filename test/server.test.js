@@ -570,6 +570,7 @@ function rawClient(port) {
     send: (text) => socket.write(text),
     waitFor: (text) => new Promise((resolve, reject) => { waiters.push({ text, resolve, reject }); check(); }),
     get closed() { return closed; },
+    get received() { return received; },
     destroy: () => socket.destroy(),
   };
 }
@@ -594,6 +595,30 @@ test('a client that stops reading a gate-served asset is dropped after the idle 
   socket.write('GET /_gate/assets/big.bin HTTP/1.1\r\nHost: a.test\r\n\r\n');
   const closedAt = await serverClosed;
   assert.ok(closedAt - start < 10000, `socket dropped (after ${closedAt - start} ms)`);
+});
+
+test('a slow but steadily reading client keeps its gate-served asset download', { timeout: 20000 }, async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'gate-theme-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  cpSync(FIXTURE_THEME, dir, { recursive: true });
+  writeFileSync(join(dir, 'assets', 'big.bin'), Buffer.alloc(48 * 1024 * 1024, 1));
+  const { gate } = await setup(t, {}, { theme: loadTheme(dir), idleTimeoutMs: IDLE_MS });
+  const socket = net.connect(gate.port, '127.0.0.1');
+  let closed = false;
+  socket.on('error', () => {});
+  socket.on('close', () => { closed = true; });
+  t.after(() => socket.destroy());
+  await new Promise((resolve) => socket.once('connect', resolve));
+  socket.on('data', () => {});
+  socket.write('GET /_gate/assets/big.bin HTTP/1.1\r\nHost: a.test\r\n\r\n');
+  // Read in short bursts with pauses shorter than the idle limit, for well past it.
+  for (let i = 0; i < 12; i++) {
+    socket.pause();
+    await delay(IDLE_MS / 2);
+    socket.resume();
+    await delay(10);
+  }
+  assert.equal(closed, false, 'download still running');
 });
 
 test('proxied streams stay open past the idle timeout: session, bypass, and after a gate response on the same socket', { timeout: 20000 }, async (t) => {
@@ -622,4 +647,64 @@ test('proxied streams stay open past the idle timeout: session, bypass, and afte
     await client.waitFor('data: two');
   }
   assert.equal(upstream.requests.filter((r) => r.url === '/sse').length, runs.length);
+});
+
+/**
+ * Proxy stub that answers in-process and keeps the client connection alive
+ * (the throwaway upstream answers `connection: close`, which would end the
+ * connection before a later pipelined request). `/sse` writes one event and
+ * stays open until `endSse()`; anything else answers `PROXIED <url>`.
+ */
+function keepAliveProxy() {
+  const open = [];
+  return {
+    web(req, res) {
+      req.resume();
+      if (splitPath(req.url) === '/sse') {
+        res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Transfer-Encoding': 'chunked' });
+        res.write('data: one\n\n');
+        open.push(res);
+        return;
+      }
+      const body = `PROXIED ${req.url}`;
+      res.writeHead(200, { 'Content-Type': 'text/plain', 'Content-Length': Buffer.byteLength(body) });
+      res.end(body);
+    },
+    ws(_req, socket) { socket.destroy(); },
+    endSse() { for (const res of open.splice(0)) res.end('data: two\n\n'); },
+  };
+}
+
+function splitPath(url) {
+  const q = url.indexOf('?');
+  return q === -1 ? url : url.slice(0, q);
+}
+
+test('a gate page queued behind a proxied response leaves no idle limit for a later proxied stream', { timeout: 20000 }, async (t) => {
+  const proxy = keepAliveProxy();
+  const { gate } = await setup(t, {}, { proxy, idleTimeoutMs: IDLE_MS });
+  const cookie = `Cookie: ${SESSION_COOKIE}\r\n`;
+  const x = `GET /x HTTP/1.1\r\nHost: a.test\r\n${cookie}\r\n`;
+  const page = 'GET / HTTP/1.1\r\nHost: a.test\r\n\r\n';
+  const sse = `GET /sse HTTP/1.1\r\nHost: a.test\r\n${cookie}\r\n`;
+  // [keepAliveTimeout, send /sse in the same write as /x and the page]
+  for (const [keepAlive, together] of [[5000, true], [0, true], [0, false], [5000, false]]) {
+    gate.server.keepAliveTimeout = keepAlive;
+    const client = rawClient(gate.port);
+    t.after(() => client.destroy());
+    if (together) {
+      client.send(x + page + sse);
+    } else {
+      client.send(x + page);
+      await delay(100);
+      client.send(sse);
+    }
+    await client.waitFor('data: one');
+    assert.ok(client.received.includes('PROXIED /x') && client.received.includes('FIXTURE-PAGE'));
+    await delay(IDLE_MS * 4);
+    assert.equal(client.closed, false, `stream still open (keepAliveTimeout ${keepAlive}, together ${together})`);
+    proxy.endSse();
+    await client.waitFor('data: two');
+    client.destroy();
+  }
 });

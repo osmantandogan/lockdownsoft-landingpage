@@ -211,23 +211,38 @@ function hasUnreadBody(req) {
 
 /**
  * Default idle limit for a response the gate serves itself: a client that
- * stops reading a page or asset is dropped after this long without progress.
+ * stops reading a page or asset is dropped once no written byte has left
+ * the socket for this long (detected within one to two periods).
  */
 export const GATE_RESPONSE_IDLE_MS = 30000;
 
 /**
- * Bounds how long a gate-served response may sit without socket activity.
- * Once it has finished, the limit is removed again unless Node's keep-alive
- * handling has already replaced it with its own idle timeout, so a later
- * proxied request on the same connection (including one that arrived while
- * this response was still being written) is never cut.
+ * Bounds how long a gate-served response may go without write progress.
+ * It uses its own timer instead of the socket timeout, so nothing is left on
+ * the connection for later (proxied) requests, and Node's keep-alive timeout
+ * is never touched. While the response is still queued behind an earlier one
+ * on the same connection (`res.socket` is null) it is not judged.
  */
 function limitIdle(res, idleMs) {
-  const { socket } = res;
-  res.setTimeout(idleMs, () => res.destroy());
-  res.once('finish', () => {
-    if (socket && !socket.destroyed && socket.timeout === idleMs) socket.setTimeout(0);
-  });
+  let last = -1;
+  const timer = setInterval(() => {
+    const { socket } = res;
+    if (!socket) return;
+    // Bytes handed to the kernel: dispatched minus still pending.
+    const sent = socket.bytesWritten - socket.writableLength;
+    if (sent === last) {
+      stop();
+      res.destroy();
+    } else {
+      last = sent;
+    }
+  }, idleMs);
+  timer.unref();
+  function stop() {
+    clearInterval(timer);
+  }
+  res.once('finish', stop);
+  res.once('close', stop);
 }
 
 /**
