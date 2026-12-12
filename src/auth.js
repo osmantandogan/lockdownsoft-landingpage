@@ -26,11 +26,14 @@ function readCookie(header) {
 }
 
 /**
- * Login, logout and session reading. `deps = {theme, limiter, umami, now}`;
- * `limiter` defaults to LOGIN_LIMIT on `now`, `umami` to a no-op, `now` to
- * Date.now. Usernames and passwords are never logged or tracked.
+ * Login, logout and session reading. `deps = {theme, limiter, umami, now,
+ * verify}`; `limiter` defaults to LOGIN_LIMIT on `now`, `umami` to a no-op,
+ * `now` to Date.now, `verify` to verifyPassword (injectable for tests).
+ * Usernames and passwords are never logged or tracked.
  */
-export function createAuth(config, { theme, limiter, umami, now = Date.now } = {}) {
+export function createAuth(config, {
+  theme, limiter, umami, now = Date.now, verify: verifyHash = verifyPassword,
+} = {}) {
   const attempts = limiter ?? createLimiter({ ...LOGIN_LIMIT, now });
   const enabled = config.users.size > 0 && typeof config.sessionSecret === 'string';
   // Hashed up front so an unknown username costs one scrypt run like a known
@@ -74,10 +77,10 @@ export function createAuth(config, { theme, limiter, umami, now = Date.now } = {
   async function checkCredentials(username, password) {
     const hash = config.users.get(username);
     if (typeof hash !== 'string') {
-      await verifyPassword(password, await dummyHash);
+      await verifyHash(password, await dummyHash);
       return false;
     }
-    return verifyPassword(password, hash);
+    return verifyHash(password, hash);
   }
 
   async function postLogin(req, res) {

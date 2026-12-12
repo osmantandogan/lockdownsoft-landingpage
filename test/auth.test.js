@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { loadConfig } from '../src/config.js';
 import { loadTheme } from '../src/theme.js';
-import { hashPassword } from '../src/passwords.js';
+import { hashPassword, verifyPassword } from '../src/passwords.js';
 import { sign } from '../src/tokens.js';
 import { createLimiter } from '../src/ratelimit.js';
 import { createAuth } from '../src/auth.js';
@@ -26,7 +26,7 @@ function clock(start = Date.UTC(2026, 11, 12, 12)) {
 
 /**
  * Upstream + gate wired with the real auth module. `env` is merged over the
- * users and secret; `opts` = {now, umami, limiter, noUmami}.
+ * users and secret; `opts` = {now, umami, limiter, noUmami, verify}.
  */
 async function setup(t, env = {}, opts = {}) {
   const upstream = await startUpstream();
@@ -46,6 +46,7 @@ async function setup(t, env = {}, opts = {}) {
   const authDeps = { theme: loadTheme(FIXTURE_THEME), now };
   if (umami) authDeps.umami = umami;
   if (opts.limiter) authDeps.limiter = opts.limiter;
+  if (opts.verify) authDeps.verify = opts.verify;
   const auth = createAuth(config, authDeps);
   const gate = await startGate(fullEnv, { auth });
   t.after(() => gate.close());
@@ -71,6 +72,12 @@ function sessionCookie(res) {
   const line = raw.find((c) => c.startsWith('gate_session='));
   assert.ok(line, 'gate_session cookie set');
   return { line, pair: line.split(';')[0] };
+}
+
+/** True when a hash has a 16-byte salt and a 32-byte key. */
+function verifyHashShape(hash) {
+  const [, salt, key] = hash.split('.');
+  return Buffer.from(salt, 'base64url').length === 16 && Buffer.from(key, 'base64url').length === 32;
 }
 
 function attrs(line) {
@@ -333,6 +340,31 @@ test('sessionUser is synchronous and returns the username or null', async (t) =>
   assert.equal(auth.sessionUser({ headers: { cookie: `gate_session=${token}` } }), 'osman');
   assert.equal(auth.sessionUser({ headers: {} }), null);
   assert.equal(auth.sessionUser({}), null);
+});
+
+test('an unknown user costs exactly one real password verify, like a wrong password', async (t) => {
+  const calls = [];
+  const verify = (password, hash) => {
+    calls.push(hash);
+    return verifyPassword(password, hash);
+  };
+  const { gate } = await setup(t, {}, { verify });
+  for (const username of ['osman', 'nobody']) {
+    calls.length = 0;
+    const res = await login(gate.port, { username, password: 'wrong' });
+    assert.equal(res.status, 401, username);
+    assert.equal(calls.length, 1, `${username}: one verify`);
+    assert.match(calls[0], /^scrypt\./, `${username}: verified against a real hash`);
+    assert.ok(verifyHashShape(calls[0]), `${username}: hash has full salt and key`);
+  }
+});
+
+test('users configured without SESSION_SECRET: login is 404 and sessionUser is null', async (t) => {
+  const { gate, auth, now } = await setup(t, { UPSTREAM_URL: undefined, SESSION_SECRET: undefined });
+  assert.equal((await request(gate.port, { path: '/_gate/login' })).status, 404);
+  assert.equal((await login(gate.port, { username: 'osman', password: PASSWORD })).status, 404);
+  const token = sign({ u: 'osman', exp: now() + DAY_MS }, SECRET);
+  assert.equal(auth.sessionUser({ headers: { cookie: `gate_session=${token}` } }), null);
 });
 
 // ---- logout ----
