@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="{{lang}}" data-scheme="{{default_scheme}}" data-launch="{{launch_date}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="light dark">
+<title>{{t_title}} – {{project_name}}</title>
+<meta name="description" content="{{t_description}}">
+<script>(function(){var d=document.documentElement,s=null;try{s=localStorage.getItem('gate-scheme')}catch(e){}if(s!=='dark'&&s!=='light'){s=d.getAttribute('data-scheme');if(s!=='dark'&&s!=='light')s=window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'}d.setAttribute('data-theme',s);var t=Date.parse(d.getAttribute('data-launch')||'');d.setAttribute('data-state',t>Date.now()?'count':'soon')})();</script>
+<link rel="preload" href="/_gate/assets/fonts/instrument-serif-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/_gate/assets/gate.css">
+{{#accent_color}}<style>:root{--accent:{{accent_color}}}</style>{{/accent_color}}
+<script src="/_gate/assets/gate.js" defer></script>
+{{#turnstile_site_key}}<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>{{/turnstile_site_key}}
+</head>
+<body>
+<div class="shell">
+  <header class="bar">
+    <a class="brand" href="/?lang={{lang}}"><img src="/_gate/assets/logo-1.png" alt="{{t_logo_alt}}" width="2868" height="347"></a>
+    <div class="tools">
+      <a class="tool" href="/?lang={{other_lang}}" hreflang="{{other_lang}}" lang="{{other_lang}}">{{t_other_lang_name}}</a>
+      <button class="tool tool--icon" type="button" data-scheme-toggle data-to-light="{{t_scheme_to_light}}" data-to-dark="{{t_scheme_to_dark}}" aria-label="{{t_scheme_to_dark}}" title="{{t_scheme_to_dark}}" hidden>
+        <svg class="icon icon--moon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z"/></svg>
+        <svg class="icon icon--sun" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></svg>
+      </button>
+      {{#show_login}}<a class="tool" href="/_gate/login">{{t_login}}</a>{{/show_login}}
+    </div>
+  </header>
+
+  <main>
+    <section class="hero" aria-labelledby="hero-title">
+      <h1 id="hero-title" class="hero__title">{{t_headline}}</h1>
+
+      <div class="count" data-countdown>
+        <p class="count__clock" aria-hidden="true">
+          <span class="unit" data-unit="days"><span class="num" data-num>0</span><span class="lbl" data-one="{{t_day}}" data-many="{{t_days}}">{{t_days}}</span></span>
+          <span class="unit" data-unit="hours"><span class="num" data-num>00</span><span class="lbl" data-one="{{t_hour}}" data-many="{{t_hours}}">{{t_hours}}</span></span>
+          <span class="unit" data-unit="minutes"><span class="num" data-num>00</span><span class="lbl" data-one="{{t_minute}}" data-many="{{t_minutes}}">{{t_minutes}}</span></span>
+          <span class="unit" data-unit="seconds"><span class="num" data-num>00</span><span class="lbl" data-one="{{t_second}}" data-many="{{t_seconds}}">{{t_seconds}}</span></span>
+        </p>
+        <p class="sr" aria-live="polite" data-count-sr data-template="{{t_remaining_sr}}" data-soon="{{t_soon}}"></p>
+        <div class="launch">
+          <p class="count__suffix">{{t_count_suffix}}</p>
+          <p class="launch__date"><span class="launch__label">{{t_launch_label}}</span> <time data-launch-time datetime="{{launch_date}}"></time></p>
+          <div class="ruler" aria-hidden="true" data-ruler></div>
+        </div>
+      </div>
+
+      <div class="soon">
+        <p class="soon__text">{{t_soon}}</p>
+        <p class="soon__note">{{t_soon_note}}</p>
+      </div>
+    </section>
+
+    <section class="contact" aria-labelledby="form-title">
+      <div class="contact__about">
+        <p class="intro">{{t_intro}}</p>
+        <p class="mail">{{t_or_email}} <a href="mailto:{{contact_email}}">{{contact_email}}</a></p>
+      </div>
+
+      <form class="form" method="post" action="/_gate/form" data-form
+        data-msg-sending="{{t_sending}}" data-msg-sent="{{t_sent}}" data-msg-error-invalid="{{t_error_invalid}}"
+        data-msg-error-rate="{{t_error_rate}}" data-msg-error-verify="{{t_error_verify}}" data-msg-error-network="{{t_error_network}}">
+        <h2 id="form-title" class="form__title">{{t_form_title}}</h2>
+        <div class="form__row">
+          <div class="field">
+            <label for="f-name">{{t_name}}</label>
+            <input id="f-name" name="name" type="text" required maxlength="100" autocomplete="name">
+          </div>
+          <div class="field">
+            <label for="f-email">{{t_email}}</label>
+            <input id="f-email" name="email" type="email" required maxlength="254" autocomplete="email" spellcheck="false">
+          </div>
+        </div>
+        <div class="field">
+          <label for="f-message">{{t_message}}</label>
+          <textarea id="f-message" name="message" required maxlength="5000" rows="3"></textarea>
+        </div>
+        <div class="hp" aria-hidden="true">
+          <label for="f-website">{{t_honeypot}}</label>
+          <input id="f-website" name="website" type="text" tabindex="-1" autocomplete="off" value="">
+        </div>
+        <input type="hidden" name="ts" value="{{form_ts}}">
+        {{#turnstile_site_key}}<div class="cf-turnstile" data-sitekey="{{turnstile_site_key}}" data-language="{{lang}}" data-size="flexible"></div>{{/turnstile_site_key}}
+        <div class="form__foot">
+          <button class="btn" type="submit">{{t_send}}</button>
+          <div class="status" role="status" aria-live="polite" data-status data-flash="{{flash}}">{{#flash}}<p data-for="sent">{{t_sent}}</p><p data-for="error_invalid">{{t_error_invalid}}</p><p data-for="error_rate">{{t_error_rate}}</p><p data-for="error_verify">{{t_error_verify}}</p>{{/flash}}</div>
+        </div>
+        <p class="form__privacy">{{t_privacy_note}}</p>
+      </form>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <span>&copy; {{year}} {{project_name}}</span>
+    <span class="locations">{{{locations_html}}}</span>
+  </footer>
+</div>
+</body>
+</html>
