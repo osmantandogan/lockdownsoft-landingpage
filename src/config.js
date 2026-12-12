@@ -68,15 +68,17 @@ function list(value, sep) {
   return value === null ? [] : value.split(sep).map((s) => s.trim());
 }
 
+/** Errors name the entry number only: an entry may be a pasted URL with credentials. */
 function parseRoutes(env) {
   const routes = new Map();
-  for (const entry of list(str(env, 'GATE_ROUTES'), ',')) {
+  list(str(env, 'GATE_ROUTES'), ',').forEach((entry, i) => {
+    const where = `entry ${i + 1}`;
     const eq = entry.indexOf('=');
-    if (eq <= 0) fail('GATE_ROUTES', 'entries must look like host=url');
+    if (eq <= 0) fail('GATE_ROUTES', `${where} must look like host=url`);
     const host = entry.slice(0, eq).trim().toLowerCase();
-    if (!/^[a-z0-9.-]+(:\d+)?$/.test(host)) fail('GATE_ROUTES', `has an invalid host: ${host}`);
-    routes.set(host, httpUrl(entry.slice(eq + 1).trim(), 'GATE_ROUTES', `URL for host ${host}`));
-  }
+    if (!/^[a-z0-9.-]+(:\d+)?$/.test(host)) fail('GATE_ROUTES', `${where} has an invalid host`);
+    routes.set(host, httpUrl(entry.slice(eq + 1).trim(), 'GATE_ROUTES', `${where} URL`));
+  });
   return routes;
 }
 

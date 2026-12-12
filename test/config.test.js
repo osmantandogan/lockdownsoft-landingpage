@@ -251,8 +251,11 @@ test('URL errors name the variable but never echo the URL', () => {
   const cases = [
     [{ UPSTREAM_URL: secretUrl }, /UPSTREAM_URL/],
     [{ UPSTREAM_URL: 'ftp://admin:hunter2@app' }, /UPSTREAM_URL/],
-    [{ GATE_ROUTES: `app.test=${secretUrl}` }, /GATE_ROUTES.*app\.test/],
-    [{ GATE_ROUTES: 'app.test=ftp://admin:hunter2@app' }, /GATE_ROUTES.*app\.test/],
+    [{ GATE_ROUTES: `ok.test=http://a:1,app.test=${secretUrl}` }, /GATE_ROUTES.*entry 2/],
+    [{ GATE_ROUTES: 'app.test=ftp://admin:hunter2@app' }, /GATE_ROUTES.*entry 1/],
+    // A credentialed URL pasted without a host: the text before "=" is not echoed either.
+    [{ GATE_ROUTES: 'http://admin:hunter2@app.test/?x=1' }, /GATE_ROUTES.*entry 1/],
+    [{ GATE_ROUTES: 'ok.test=http://a:1,admin:hunter2' }, /GATE_ROUTES.*entry 2/],
     [{ UMAMI_URL: secretUrl, UMAMI_WEBSITE_ID: 'id' }, /UMAMI_URL/],
     [{ UMAMI_URL: 'ftp://admin:hunter2@u', UMAMI_WEBSITE_ID: 'id' }, /UMAMI_URL/],
   ];
