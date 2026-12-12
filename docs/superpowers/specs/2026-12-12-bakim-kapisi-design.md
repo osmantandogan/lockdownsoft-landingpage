@@ -153,11 +153,23 @@ olarak çalışır. `lockdownsoft.tech` ilk kullanım böyle olacak. Bu kipte:
 
 ### Ölçüm (Umami)
 
-Umami sunucuda zaten kurulu ve çalışıyor (İş Araçları projesi). Ortam ayarında
-Umami betik adresi ve site kimliği verilirse bakım sayfasına ölçüm betiği
-eklenir; verilmezse eklenmez. Sayfa görüntüleme, form gönderimi ve "Giriş"
-tıklaması ölçülür. Betik yalnızca bakım sayfasına eklenir; arkadaki yazılımın
-sayfalarına dokunulmaz.
+Umami sunucuda zaten kurulu ve çalışıyor (İş Araçları projesi). Ölçüm
+tarayıcıya betik eklenerek değil, kapının sunucu tarafından Umami'nin olay
+adresine bildirim göndermesiyle yapılır (Osman'ın önerisi). Ortam ayarında
+Umami adresi ve site kimliği verilirse açılır; verilmezse hiçbir şey gönderilmez.
+
+- Gönderilen olaylar: bakım sayfası görüntüleme, form gönderildi, spam
+  engellendi (hangi katmanda), giriş başarılı, giriş hatalı, giriş kilitlendi.
+- Ziyaretçinin tarayıcı bilgisi, dili, geldiği sayfa ve IP adresi bildirime
+  eklenir ki Umami tekil ziyaretçi ve ülke ayrımını yapabilsin. Bunun için
+  Umami tarafında iletilen IP başlığına güvenme ayarı gerekir; kurulum
+  kılavuzunda anlatılır.
+- Bildirimler ziyaretçiyi bekletmez: arka planda gönderilir, Umami'ye
+  ulaşılamazsa istek yine normal yanıtlanır ve hata günlüğe yazılır.
+- Giriş yapmış kullanıcının arkadaki yazılımdaki gezinmesi ölçülmez.
+- Form içeriği, e-posta adresi ya da kullanıcı adı Umami'ye gönderilmez.
+- Bilinen sınır: ekran boyutu gibi yalnızca tarayıcının bildiği ayrıntılar
+  Umami'de boş kalır.
 
 ## Tasarım modelleri ve dallar
 
