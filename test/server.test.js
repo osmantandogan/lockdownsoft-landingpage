@@ -361,6 +361,58 @@ test('raw upgrade without a session gets HTTP 503', async (t) => {
   assert.equal(upstream.hits, 0);
 });
 
+/** Raw upgrade request; resolves with the HTTP status (101 when upgraded). */
+function rawUpgrade(port, headers = {}) {
+  return new Promise((resolve, reject) => {
+    const req = http.request({
+      host: '127.0.0.1', port, path: '/ws', agent: false,
+      headers: {
+        Connection: 'Upgrade', Upgrade: 'websocket', 'Sec-WebSocket-Key': 'dGhlIHNhbXBsZSBub25jZQ==',
+        'Sec-WebSocket-Version': '13', ...headers,
+      },
+    });
+    req.on('response', (res) => { res.resume(); resolve(res.statusCode); });
+    req.on('upgrade', (_res, socket) => { socket.destroy(); resolve(101); });
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+test('hostile auth stubs fail closed on HTTP and upgrade, never crash', async (t) => {
+  const hostile = [
+    ['sessionUser getter throws', {
+      get sessionUser() { throw new Error('getter boom'); },
+      handle: async () => false,
+    }],
+    ['result with a throwing then getter', {
+      sessionUser: () => ({ get then() { throw new Error('then boom'); } }),
+      handle: async () => false,
+    }],
+  ];
+  for (const [name, auth] of hostile) {
+    const { upstream, gate } = await setup(t, {}, { auth });
+    const res = await request(gate.port, { path: '/x', headers: { cookie: SESSION_COOKIE } });
+    assert.equal(res.status, 503, name);
+    assert.ok(res.body.includes(PAGE_MARKER), name);
+    assert.equal(await rawUpgrade(gate.port, { cookie: SESSION_COOKIE }), 503, name);
+    // Still serving after the upgrade attempt.
+    assert.equal((await request(gate.port, { path: '/_gate/health' })).status, 200, name);
+    assert.equal(upstream.hits, 0, name);
+    assert.equal(gate.logs.length, 2, `${name}: one line per request: ${gate.logs.join(' | ')}`);
+    assert.ok(gate.logs.every((l) => l.startsWith('gate: session check failed:')), name);
+  }
+});
+
+test('a throwing WebSocket proxy fails closed with 503 and one log line', async (t) => {
+  const { upstream, gate } = await setup(t, {}, {
+    proxy: { web: () => { throw new Error('web boom'); }, ws: () => { throw new Error('ws boom'); } },
+  });
+  assert.equal(await rawUpgrade(gate.port, { cookie: SESSION_COOKIE }), 503);
+  assert.equal((await request(gate.port, { path: '/_gate/health' })).status, 200);
+  assert.deepEqual(gate.logs, ['gate: upgrade handler failed: ws boom']);
+  assert.equal(upstream.hits, 0);
+});
+
 test('bypass paths are proxied without a session; traversal and near-misses are not', async (t) => {
   const { upstream, gate } = await setup(t, { BYPASS_PATHS: '/api/webhooks/*,/exact' });
   const ok = await request(gate.port, { method: 'POST', path: '/api/webhooks/stripe', body: '{}' });

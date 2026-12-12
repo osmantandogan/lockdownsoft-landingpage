@@ -176,17 +176,15 @@ function isPageView(req) {
  * other value (including a Promise) mean "not logged in".
  */
 function sessionUser(deps, log, req) {
-  let user;
   try {
-    user = deps.auth?.sessionUser?.(req);
+    const user = deps.auth?.sessionUser?.(req);
+    if (typeof user === 'string' && user !== '') return user;
+    if (user !== null && user !== undefined && user !== '') {
+      if (typeof user.then === 'function') user.then(null, () => {});
+      log('gate: session check returned a non-string value; treated as logged out');
+    }
   } catch (err) {
     log(`gate: session check failed: ${errorMessage(err)}`);
-    return null;
-  }
-  if (typeof user === 'string' && user !== '') return user;
-  if (user !== null && user !== undefined && user !== '') {
-    if (typeof user.then === 'function') user.then(null, () => {});
-    log('gate: session check returned a non-string value; treated as logged out');
   }
   return null;
 }
@@ -294,15 +292,25 @@ export function createServer(config, deps) {
     });
   });
 
-  server.on('upgrade', (req, socket, head) => {
-    socket.on('error', () => {});
-    const target = proxyTarget(config, deps, log, req, splitUrl(req.url).path);
-    if (target !== null) {
-      deps.proxy.ws(req, socket, head, target);
-      return;
-    }
+  function refuseUpgrade(socket) {
+    if (socket.destroyed) return;
     socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n',
       () => socket.destroy());
+  }
+
+  // A throwing dependency here would otherwise be an uncaught exception.
+  server.on('upgrade', (req, socket, head) => {
+    socket.on('error', () => {});
+    try {
+      const target = proxyTarget(config, deps, log, req, splitUrl(req.url).path);
+      if (target !== null) {
+        deps.proxy.ws(req, socket, head, target);
+        return;
+      }
+    } catch (err) {
+      log(`gate: upgrade handler failed: ${errorMessage(err)}`);
+    }
+    refuseUpgrade(socket);
   });
 
   return server;
