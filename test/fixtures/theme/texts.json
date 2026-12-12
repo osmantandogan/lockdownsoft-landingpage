@@ -1,0 +1,16 @@
+{
+  "tr": {
+    "title": "Bakımdayız",
+    "body": "Kısa süre içinde döneceğiz.",
+    "launch": "Açılış",
+    "send": "Gönder",
+    "login": "Giriş"
+  },
+  "en": {
+    "title": "Under maintenance",
+    "body": "We will be back shortly.",
+    "launch": "Launch",
+    "send": "Send",
+    "login": "Log in"
+  }
+}

@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="{{lang}}" data-scheme="{{default_scheme}}">
+<head>
+<meta charset="utf-8">
+<title>{{t_title}} - {{project_name}}</title>
+<link rel="stylesheet" href="/_gate/assets/a.txt">
+<style>:root { --accent: {{accent_color}}; } .hp { position: absolute; left: -9999px; }</style>
+</head>
+<body>
+<!-- FIXTURE-PAGE -->
+<h1>{{t_title}}</h1>
+<p>{{t_body}}</p>
+<p class="contact">{{contact_email}}</p>
+<p class="locations">{{{locations_html}}}</p>
+{{#launch_date}}<p class="launch" data-launch="{{launch_date}}">{{t_launch}}</p>{{/launch_date}}
+<a href="?lang={{other_lang}}">{{other_lang}}</a>
+{{#flash}}<p class="flash" data-flash="{{flash}}">FLASH-{{flash}}</p>{{/flash}}
+<form method="post" action="/_gate/form">
+<input name="name">
+<input name="email" type="email">
+<textarea name="message"></textarea>
+<input name="website" class="hp" tabindex="-1" autocomplete="off" value="">
+<input name="ts" type="hidden" value="{{form_ts}}">
+{{#turnstile_site_key}}<div class="cf-turnstile" data-sitekey="{{turnstile_site_key}}"></div><input type="hidden" name="cf-turnstile-response">{{/turnstile_site_key}}
+<button type="submit">{{t_send}}</button>
+</form>
+{{#show_login}}<a class="login-link" href="/_gate/login">{{t_login}}</a>{{/show_login}}
+<footer>&copy; {{year}} {{project_name}}</footer>
+</body>
+</html>

@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="{{lang}}">
+<head><meta charset="utf-8"><title>{{t_login}} - {{project_name}}</title></head>
+<body>
+<!-- FIXTURE-LOGIN -->
+<h1>{{t_login}}</h1>
+{{#login_error}}<p class="error" data-error="{{login_error}}">LOGIN-ERROR-{{login_error}}</p>{{/login_error}}
+<form method="post" action="/_gate/login">
+<input name="username" autocomplete="username">
+<input name="password" type="password" autocomplete="current-password">
+<button type="submit">{{t_login}}</button>
+</form>
+</body>
+</html>
