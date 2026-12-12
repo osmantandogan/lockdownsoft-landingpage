@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { hashPassword, verifyPassword } from '../src/passwords.js';
 
@@ -52,18 +52,62 @@ test('verifyPassword with malformed hash is false and never throws', async () =>
   assert.equal(await verifyPassword(undefined, good), false);
 });
 
-test('hash-password: on a terminal it prints a TR/EN hint to stderr, then the hash', { skip: !hasScript }, async () => {
-  const run = spawnSync('script', ['-qec', `"${process.execPath}" "${SCRIPT}"`, '/dev/null'], {
-    input: 'gizli şifre\n\u0004', encoding: 'utf8', timeout: 15000,
+/**
+ * Runs the script on a terminal (via `script`), typing `keys` once the hint
+ * has appeared. Resolves with {status, output} (terminal output, both streams).
+ */
+function runOnTerminal(keys) {
+  return new Promise((resolve, reject) => {
+    const child = spawn('script', ['-qec', `"${process.execPath}" "${SCRIPT}"`, '/dev/null'], {
+      stdio: ['pipe', 'pipe', 'inherit'],
+    });
+    let output = '';
+    let typed = false;
+    const timer = setTimeout(() => child.kill(), 15000);
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', (d) => {
+      output += d;
+      if (!typed && output.includes('Enter')) {
+        typed = true;
+        child.stdin.write(keys);
+      }
+    });
+    child.on('error', reject);
+    child.on('close', (status) => {
+      clearTimeout(timer);
+      child.stdin.destroy();
+      resolve({ status, output });
+    });
   });
-  assert.equal(run.status, 0);
-  const lines = run.stdout.split(/\r?\n/);
-  const hint = lines.filter((l) => l.includes('Ctrl+D'));
+}
+
+const terminal = { skip: !hasScript, timeout: 20000 };
+
+test('hash-password: on a terminal it hints in TR/EN, hides the typed password, prints the hash', terminal, async () => {
+  const { status, output } = await runOnTerminal('gizli şifre\r');
+  assert.equal(status, 0);
+  assert.ok(!output.includes('gizli'), 'password not echoed');
+  const lines = output.split(/\r?\n/);
+  const hint = lines.filter((l) => l.includes('Enter'));
   assert.equal(hint.length, 1, 'one hint line');
   assert.match(hint[0], /Şifre/);
   assert.match(hint[0], /password/i);
   const hash = lines.find((l) => l.startsWith('scrypt.'));
   assert.ok(await verifyPassword('gizli şifre', hash));
+});
+
+test('hash-password: backspace removes the last character on a terminal', terminal, async () => {
+  const { status, output } = await runOnTerminal('gizli şifreXY\u007f\b\r');
+  assert.equal(status, 0);
+  const hash = output.split(/\r?\n/).find((l) => l.startsWith('scrypt.'));
+  assert.ok(await verifyPassword('gizli şifre', hash));
+});
+
+test('hash-password: Ctrl-C on a terminal cancels without a hash', terminal, async () => {
+  const { status, output } = await runOnTerminal('gizli\u0003');
+  assert.equal(status, 130);
+  assert.ok(!output.includes('scrypt.'));
+  assert.ok(!output.includes('gizli'));
 });
 
 test('hash-password: from a pipe it prints only the hash, no hint', async () => {
