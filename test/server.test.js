@@ -1,0 +1,417 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash, randomBytes } from 'node:crypto';
+import http from 'node:http';
+import { loadConfig } from '../src/config.js';
+import { loadTheme } from '../src/theme.js';
+import { targetFor, pageVars } from '../src/server.js';
+import {
+  FIXTURE_THEME, PAGE_MARKER, SESSION_COOKIE,
+  startUpstream, startGate, deadPort, request,
+} from './helpers.js';
+
+async function setup(t, env = {}, deps = {}) {
+  const upstream = await startUpstream();
+  t.after(() => upstream.close());
+  const gate = await startGate({ UPSTREAM_URL: upstream.url, ...env }, deps);
+  t.after(() => gate.close());
+  return { upstream, gate };
+}
+
+function fakeReq(host, url = '/', headers = {}) {
+  return { url, headers: host === undefined ? headers : { host, ...headers } };
+}
+
+// ---- targetFor ----
+
+test('targetFor uses the single upstream for any host', () => {
+  const config = loadConfig({ UPSTREAM_URL: 'http://app:8080', GATE_USERS: 'u:scrypt.a.b', SESSION_SECRET: 'x'.repeat(32) });
+  assert.equal(targetFor(config, fakeReq('whatever.test'))?.href, 'http://app:8080/');
+  assert.equal(targetFor(config, fakeReq(undefined))?.href, 'http://app:8080/');
+});
+
+test('targetFor normalises host case and port and refuses unknown hosts when routes are set', () => {
+  const config = loadConfig({
+    UPSTREAM_URL: 'http://fallback:1',
+    GATE_ROUTES: 'app.test=http://app:8080,api.test=http://api:9000',
+    GATE_USERS: 'u:scrypt.a.b',
+    SESSION_SECRET: 'x'.repeat(32),
+  });
+  assert.equal(targetFor(config, fakeReq('APP.test:8443'))?.href, 'http://app:8080/');
+  assert.equal(targetFor(config, fakeReq('api.TEST'))?.href, 'http://api:9000/');
+  assert.equal(targetFor(config, fakeReq('other.test')), null);
+  assert.equal(targetFor(config, fakeReq(undefined)), null);
+});
+
+test('targetFor returns null without any upstream', () => {
+  const config = loadConfig({});
+  assert.equal(targetFor(config, fakeReq('a.test')), null);
+});
+
+// ---- pageVars ----
+
+test('pageVars exposes the full theme contract variable set', () => {
+  const theme = loadTheme(FIXTURE_THEME);
+  const config = loadConfig({
+    UPSTREAM_URL: 'http://app:8080',
+    GATE_USERS: 'u:scrypt.a.b',
+    SESSION_SECRET: 'x'.repeat(32),
+    LOCATIONS: 'A & B|<C>',
+    TEXT_TITLE_EN: 'Overridden',
+    ACCENT_COLOR: '#abc',
+    LAUNCH_DATE: '2027-01-01',
+    TURNSTILE_SITE_KEY: 'site',
+    TURNSTILE_SECRET_KEY: 'secret',
+  });
+  const vars = pageVars(config, theme, fakeReq('a.test', '/?lang=en&sent=1'), { form_ts: 'tok' });
+  assert.equal(vars.lang, 'en');
+  assert.equal(vars.other_lang, 'tr');
+  assert.equal(vars.t_title, 'Overridden');
+  assert.equal(vars.t_body, 'We will be back shortly.');
+  assert.equal(vars.project_name, 'Lockdown Software Technology');
+  assert.equal(vars.contact_email, 'info@lockdownsoft.tech');
+  assert.equal(vars.locations_html, '<span>A &amp; B</span><span>&lt;C&gt;</span>');
+  assert.equal(vars.accent_color, '#abc');
+  assert.equal(vars.default_scheme, 'auto');
+  assert.equal(vars.launch_date, '2027-01-01');
+  assert.equal(vars.show_login, '1');
+  assert.equal(vars.form_ts, 'tok');
+  assert.equal(vars.turnstile_site_key, 'site');
+  assert.equal(vars.flash, 'sent');
+  assert.equal(vars.login_error, '');
+  assert.equal(vars.year, String(new Date().getFullYear()));
+});
+
+test('pageVars defaults: no login link without a target, empty optional values', () => {
+  const theme = loadTheme(FIXTURE_THEME);
+  const config = loadConfig({ GATE_USERS: 'u:scrypt.a.b' });
+  const vars = pageVars(config, theme, fakeReq('a.test', '/'));
+  assert.equal(vars.lang, 'tr');
+  assert.equal(vars.t_title, 'Bakımdayız');
+  assert.equal(vars.show_login, '');
+  assert.equal(vars.form_ts, '');
+  assert.equal(vars.flash, '');
+  assert.equal(vars.accent_color, '');
+  assert.equal(vars.launch_date, '');
+  assert.equal(vars.turnstile_site_key, '');
+});
+
+test('pageVars hides the login link when a target exists but no users are configured', () => {
+  const theme = loadTheme(FIXTURE_THEME);
+  const config = loadConfig({ UPSTREAM_URL: 'http://app:8080', GATE_ENABLED: 'false' });
+  assert.equal(pageVars(config, theme, fakeReq('a.test')).show_login, '');
+});
+
+// ---- classification: unauthenticated ----
+
+test('unauthenticated requests never reach the upstream and get the maintenance page', async (t) => {
+  const { upstream, gate } = await setup(t);
+  for (const [method, path] of [['GET', '/'], ['GET', '/admin/x?y=1'], ['POST', '/api/login']]) {
+    const res = await request(gate.port, { method, path, body: method === 'POST' ? 'a=1' : undefined });
+    assert.equal(res.status, 503, `${method} ${path}`);
+    assert.equal(res.headers['retry-after'], '3600');
+    assert.equal(res.headers['x-robots-tag'], 'noindex');
+    assert.equal(res.headers['cache-control'], 'no-store');
+    assert.equal(res.headers['content-type'], 'text/html; charset=utf-8');
+    assert.ok(res.body.includes(PAGE_MARKER), `${method} ${path} body`);
+    assert.ok(res.body.includes('/_gate/login'), 'login link shown with upstream and users');
+  }
+  const unknown = await request(gate.port, { path: '/_gate/unknown' });
+  assert.equal(unknown.status, 404);
+  assert.equal(upstream.hits, 0);
+});
+
+test('HEAD gets the maintenance headers without a body', async (t) => {
+  const { upstream, gate } = await setup(t);
+  const res = await request(gate.port, { method: 'HEAD', path: '/' });
+  assert.equal(res.status, 503);
+  assert.equal(res.headers['retry-after'], '3600');
+  assert.equal(res.body, '');
+  assert.equal(upstream.hits, 0);
+});
+
+test('without an upstream the page is served with 200 and no Retry-After / X-Robots-Tag', async (t) => {
+  const gate = await startGate({});
+  t.after(() => gate.close());
+  const res = await request(gate.port, { path: '/anything' });
+  assert.equal(res.status, 200);
+  assert.equal(res.headers['retry-after'], undefined);
+  assert.equal(res.headers['x-robots-tag'], undefined);
+  assert.equal(res.headers['cache-control'], 'no-store');
+  assert.ok(res.body.includes(PAGE_MARKER));
+  assert.ok(!res.body.includes('/_gate/login'), 'no login link without upstream');
+});
+
+test('a throwing session check fails closed to the maintenance page', async (t) => {
+  const { upstream, gate } = await setup(t, {}, {
+    auth: { sessionUser: () => { throw new Error('boom'); } },
+  });
+  const res = await request(gate.port, { path: '/x', headers: { cookie: SESSION_COOKIE } });
+  assert.equal(res.status, 503);
+  assert.ok(res.body.includes(PAGE_MARKER));
+  assert.equal(upstream.hits, 0);
+});
+
+test('/_gate/* requests go to the auth and form handlers in turn', async (t) => {
+  const calls = [];
+  const { upstream, gate } = await setup(t, {}, {
+    auth: {
+      sessionUser: () => null,
+      handle: async (req, res) => {
+        calls.push(`auth ${req.url}`);
+        if (req.url !== '/_gate/login') return false;
+        res.end('AUTH');
+        return true;
+      },
+    },
+    form: {
+      formTs: () => 'TS-TOKEN',
+      handle: async (req, res) => {
+        calls.push(`form ${req.url}`);
+        if (req.url !== '/_gate/form') return false;
+        res.end('FORM');
+        return true;
+      },
+    },
+  });
+  assert.equal((await request(gate.port, { path: '/_gate/login' })).body, 'AUTH');
+  assert.equal((await request(gate.port, { method: 'POST', path: '/_gate/form' })).body, 'FORM');
+  assert.equal((await request(gate.port, { path: '/_gate/nope' })).status, 404);
+  assert.deepEqual(calls, ['auth /_gate/login', 'auth /_gate/form', 'form /_gate/form', 'auth /_gate/nope', 'form /_gate/nope']);
+  const page = await request(gate.port, { path: '/' });
+  assert.ok(page.body.includes('value="TS-TOKEN"'), 'form_ts comes from deps.form.formTs()');
+  assert.equal(upstream.hits, 0);
+});
+
+test('a throwing /_gate handler yields 500, not a proxy or crash', async (t) => {
+  const { upstream, gate } = await setup(t, {}, {
+    auth: { sessionUser: () => 'osman', handle: async () => { throw new Error('boom'); } },
+  });
+  const res = await request(gate.port, { path: '/_gate/login', headers: { cookie: SESSION_COOKIE } });
+  assert.equal(res.status, 500);
+  assert.equal(upstream.hits, 0);
+  assert.equal((await request(gate.port, { path: '/_gate/health' })).status, 200);
+});
+
+test('?sent=1 renders the sent flash', async (t) => {
+  const { gate } = await setup(t);
+  const res = await request(gate.port, { path: '/?sent=1' });
+  assert.ok(res.body.includes('data-flash="sent"'));
+});
+
+// ---- health, assets, language ----
+
+test('/_gate/health answers 200 ok', async (t) => {
+  const { upstream, gate } = await setup(t);
+  const res = await request(gate.port, { path: '/_gate/health' });
+  assert.equal(res.status, 200);
+  assert.equal(res.body, 'ok');
+  assert.equal(upstream.hits, 0);
+});
+
+test('theme assets are served with type and cache headers; traversal is refused', async (t) => {
+  const { upstream, gate } = await setup(t);
+  const ok = await request(gate.port, { path: '/_gate/assets/a.txt' });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.body.trim(), 'FIXTURE-ASSET');
+  assert.equal(ok.headers['content-type'], 'text/plain; charset=utf-8');
+  assert.equal(ok.headers['cache-control'], 'public, max-age=3600');
+  for (const path of ['/_gate/assets/..%2ftexts.json', '/_gate/assets/../texts.json', '/_gate/assets/missing.css', '/_gate/assets/%zz']) {
+    assert.equal((await request(gate.port, { path })).status, 404, path);
+  }
+  assert.equal(upstream.hits, 0);
+});
+
+test('?lang=en sets the gate_lang cookie and renders English', async (t) => {
+  const { gate } = await setup(t);
+  const res = await request(gate.port, { path: '/?lang=en' });
+  const cookie = (res.headers['set-cookie'] ?? []).find((c) => c.startsWith('gate_lang='));
+  assert.ok(cookie, 'gate_lang cookie set');
+  assert.match(cookie, /^gate_lang=en;/);
+  assert.match(cookie, /Max-Age=31536000/);
+  assert.match(cookie, /Path=\//);
+  assert.ok(res.body.includes('Under maintenance'));
+  const plain = await request(gate.port, { path: '/' });
+  assert.equal(plain.headers['set-cookie'], undefined, 'no cookie without ?lang=');
+});
+
+// ---- proxying ----
+
+test('a session is proxied with X-Forwarded-For and without gate cookies', async (t) => {
+  const { upstream, gate } = await setup(t);
+  const res = await request(gate.port, {
+    path: '/x?q=1',
+    headers: { cookie: `a=1; ${SESSION_COOKIE}; gate_lang=en; b=2` },
+  });
+  assert.equal(res.status, 200);
+  assert.equal(res.body, 'UPSTREAM GET /x?q=1');
+  assert.equal(upstream.hits, 1);
+  const seen = upstream.requests[0].headers;
+  assert.ok(seen['x-forwarded-for'], 'X-Forwarded-For present');
+  assert.equal(seen.cookie, 'a=1; b=2');
+  assert.equal(seen.host, `127.0.0.1:${gate.port}`, 'Host is passed through unchanged');
+
+  await request(gate.port, { path: '/y', headers: { cookie: SESSION_COOKIE } });
+  assert.equal(upstream.requests[1].headers.cookie, undefined, 'header dropped when only gate cookies');
+});
+
+test('WebSocket: echo works with a session, refused without', { timeout: 10000 }, async (t) => {
+  const { upstream, gate } = await setup(t);
+  const wsUrl = `ws://127.0.0.1:${gate.port}/ws`;
+
+  const echoed = await new Promise((resolve, reject) => {
+    const ws = new WebSocket(wsUrl, { headers: { cookie: `${SESSION_COOKIE}; a=1` } });
+    ws.onopen = () => ws.send('hello');
+    ws.onmessage = (e) => { ws.close(); resolve(e.data); };
+    ws.onerror = () => reject(new Error('ws error'));
+  });
+  assert.equal(echoed, 'hello');
+  const up = upstream.requests.find((r) => r.upgrade);
+  assert.equal(up.headers.cookie, 'a=1');
+  assert.ok(up.headers['x-forwarded-for']);
+
+  const before = upstream.hits;
+  const outcome = await new Promise((resolve) => {
+    const ws = new WebSocket(wsUrl);
+    ws.onopen = () => { ws.close(); resolve('open'); };
+    ws.onerror = () => resolve('refused');
+  });
+  assert.equal(outcome, 'refused');
+  assert.equal(upstream.hits, before);
+});
+
+test('raw upgrade without a session gets HTTP 503', async (t) => {
+  const { upstream, gate } = await setup(t);
+  const status = await new Promise((resolve, reject) => {
+    const req = http.request({
+      host: '127.0.0.1', port: gate.port, path: '/ws', agent: false,
+      headers: { Connection: 'Upgrade', Upgrade: 'websocket', 'Sec-WebSocket-Key': 'dGhlIHNhbXBsZSBub25jZQ==', 'Sec-WebSocket-Version': '13' },
+    });
+    req.on('response', (res) => { res.resume(); resolve(res.statusCode); });
+    req.on('upgrade', (_res, socket) => { socket.destroy(); resolve(101); });
+    req.on('error', reject);
+    req.end();
+  });
+  assert.equal(status, 503);
+  assert.equal(upstream.hits, 0);
+});
+
+test('bypass paths are proxied without a session; traversal and near-misses are not', async (t) => {
+  const { upstream, gate } = await setup(t, { BYPASS_PATHS: '/api/webhooks/*,/exact' });
+  const ok = await request(gate.port, { method: 'POST', path: '/api/webhooks/stripe', body: '{}' });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.body, 'UPSTREAM POST /api/webhooks/stripe');
+  assert.equal((await request(gate.port, { path: '/exact' })).status, 200);
+  assert.equal(upstream.hits, 2);
+  for (const path of [
+    '/api/webhooks/../admin',
+    '/api/webhooks/%2e%2e/admin',
+    '/api/webhooks/..%2fadmin',
+    '/api/webhooksX',
+    '/api/webhooks',
+    '/exact/more',
+    '/api/webhooks/%zz',
+  ]) {
+    const res = await request(gate.port, { path });
+    assert.equal(res.status, 503, path);
+  }
+  assert.equal(upstream.hits, 2);
+});
+
+test('GATE_ROUTES: known host proxied with session, unknown host never', async (t) => {
+  const upstream = await startUpstream();
+  t.after(() => upstream.close());
+  const gate = await startGate({ GATE_ROUTES: `app.test=${upstream.url}` });
+  t.after(() => gate.close());
+
+  const ok = await request(gate.port, { path: '/r', headers: { host: 'APP.test:8443', cookie: SESSION_COOKIE } });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.body, 'UPSTREAM GET /r');
+  assert.equal(upstream.requests[0].headers.host, 'APP.test:8443');
+
+  const other = await request(gate.port, { path: '/r', headers: { host: 'other.test', cookie: SESSION_COOKIE } });
+  assert.equal(other.status, 503);
+  assert.ok(other.body.includes(PAGE_MARKER));
+  assert.ok(!other.body.includes('/_gate/login'), 'no login link for a host without a target');
+  assert.equal(upstream.hits, 1);
+});
+
+test('GATE_ENABLED=false proxies everything without a session; health still answers', async (t) => {
+  const { upstream, gate } = await setup(t, { GATE_ENABLED: 'false' });
+  assert.equal((await request(gate.port, { path: '/admin' })).body, 'UPSTREAM GET /admin');
+  assert.equal((await request(gate.port, { path: '/_gate/login' })).body, 'UPSTREAM GET /_gate/login');
+  const health = await request(gate.port, { path: '/_gate/health' });
+  assert.equal(health.status, 200);
+  assert.equal(health.body, 'ok');
+  assert.equal(upstream.hits, 2);
+
+  const echoed = await new Promise((resolve, reject) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${gate.port}/ws`);
+    ws.onopen = () => ws.send('open-gate');
+    ws.onmessage = (e) => { ws.close(); resolve(e.data); };
+    ws.onerror = () => reject(new Error('ws error'));
+  });
+  assert.equal(echoed, 'open-gate');
+});
+
+test('upstream down gives 502 and the gate keeps running', async (t) => {
+  const port = await deadPort();
+  const gate = await startGate({ UPSTREAM_URL: `http://127.0.0.1:${port}` });
+  t.after(() => gate.close());
+  const res = await request(gate.port, { path: '/x', headers: { cookie: SESSION_COOKIE } });
+  assert.equal(res.status, 502);
+  assert.match(res.headers['content-type'], /^text\/plain/);
+  assert.ok(res.body.length > 0 && res.body.length < 300);
+
+  const refused = await new Promise((resolve) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${gate.port}/ws`, { headers: { cookie: SESSION_COOKIE } });
+    ws.onopen = () => { ws.close(); resolve('open'); };
+    ws.onerror = () => resolve('refused');
+  });
+  assert.equal(refused, 'refused');
+  assert.equal((await request(gate.port, { path: '/_gate/health' })).status, 200);
+});
+
+test('a 20 MB upload streams through intact', async (t) => {
+  const { gate } = await setup(t);
+  const body = randomBytes(20 * 1024 * 1024);
+  const res = await request(gate.port, {
+    method: 'POST',
+    path: '/upload',
+    headers: { cookie: SESSION_COOKIE, 'content-type': 'application/octet-stream', 'content-length': body.length },
+    body,
+  });
+  assert.equal(res.status, 200);
+  const got = JSON.parse(res.body);
+  assert.equal(got.bytes, body.length);
+  assert.equal(got.sha256, createHash('sha256').update(body).digest('hex'));
+});
+
+test('SSE: the first event arrives before the upstream ends the response', { timeout: 10000 }, async (t) => {
+  const { upstream, gate } = await setup(t);
+  const result = await new Promise((resolve, reject) => {
+    const req = http.request({
+      host: '127.0.0.1', port: gate.port, path: '/sse', agent: false,
+      headers: { cookie: SESSION_COOKIE, accept: 'text/event-stream' },
+    }, (res) => {
+      let text = '';
+      let first = null;
+      res.setEncoding('utf8');
+      res.on('data', (chunk) => {
+        text += chunk;
+        if (first === null && text.includes('data: one')) {
+          first = text;
+          upstream.endSse();
+        }
+      });
+      res.on('end', () => resolve({ status: res.statusCode, type: res.headers['content-type'], first, text }));
+      res.on('error', reject);
+    });
+    req.on('error', reject);
+    req.end();
+  });
+  assert.equal(result.status, 200);
+  assert.equal(result.type, 'text/event-stream');
+  assert.ok(result.first !== null && !result.first.includes('data: two'), 'first chunk arrived alone');
+  assert.ok(result.text.includes('data: two'));
+});

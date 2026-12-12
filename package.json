@@ -11,5 +11,8 @@
     "start": "node src/index.js",
     "test": "node --test \"test/*.test.js\"",
     "hash-password": "node scripts/hash-password.js"
+  },
+  "dependencies": {
+    "http-proxy-3": "^2.0.2"
   }
 }
