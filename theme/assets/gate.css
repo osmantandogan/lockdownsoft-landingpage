@@ -165,14 +165,13 @@ main { flex: 1 0 auto; }
   padding: clamp(1.25rem, 3vw, 2rem) 0;
 }
 
-.brand { display: inline-flex; flex-shrink: 1; min-width: 0; }
+.brand { display: inline-flex; flex-shrink: 0; }
+/* The logo never shrinks below the size where its small "TECHNOLOGY" line
+   still reads; on narrow screens the tools get compact instead. */
 .brand img {
   display: block;
   height: clamp(1.15rem, 2.2vw, 1.6rem);
   width: auto;
-  max-width: 100%;
-  object-fit: contain;
-  object-position: left center;
   filter: var(--logo-filter);
 }
 
@@ -202,6 +201,7 @@ main { flex: 1 0 auto; }
 .tool:hover { background: color-mix(in srgb, var(--ink) 8%, transparent); }
 .tool--icon { width: 2.5rem; padding: 0; }
 .tool[hidden] { display: none; }
+.tool__short { display: none; text-transform: uppercase; letter-spacing: 0.04em; }
 
 .icon {
   width: 1.25rem;
@@ -224,7 +224,6 @@ main { flex: 1 0 auto; }
 
 .hero__title,
 .count__suffix,
-.soon__note,
 .signin__title {
   font-family: 'Instrument Serif', Georgia, serif;
   font-weight: 400;
@@ -258,12 +257,19 @@ main { flex: 1 0 auto; }
 
 .num { display: inline-flex; letter-spacing: -0.01em; }
 /* Fixed-width digit cells: the bundled fonts have no tabular figures,
-   so every digit gets the same box and the line never shifts. */
+   so every digit gets the same box and the line never shifts. The cell is
+   the typical figure width (0.42em; "0" and "8" overhang slightly into
+   their side bearings). The "1" is far narrower (0.25em): at the start or
+   end of a number it is set flush against its neighbour, so the figures
+   keep the font's own spacing and the slack falls outside the number.
+   Only the glyph moves, never the box. */
 .num .dg {
   display: inline-block;
-  width: 0.47em;
+  width: 0.42em;
   text-align: center;
 }
+.num .dg[data-d="1"]:first-child:not(:last-child) { transform: translateX(0.085em); }
+.num .dg[data-d="1"]:last-child:not(:first-child) { transform: translateX(-0.085em); }
 
 .lbl {
   margin-left: 0.4rem;
@@ -276,9 +282,6 @@ main { flex: 1 0 auto; }
 
 .unit[data-unit="seconds"] .num { color: var(--muted); }
 
-/* Placeholder digits stay invisible until the script has filled them. */
-.count__clock { opacity: 0; }
-.count[data-ready] .count__clock { opacity: 1; transition: opacity 0.5s ease-out; }
 
 .launch {
   display: grid;
@@ -316,19 +319,20 @@ main { flex: 1 0 auto; }
    back from launch day at the right end (marked with the accent). */
 .ruler {
   --n: 30;
+  --major: 7;
   position: relative;
   height: 1.5rem;
   margin-top: 0.75rem;
   background:
     linear-gradient(var(--line), var(--line)) left bottom / 100% 1px no-repeat,
-    repeating-linear-gradient(to left, var(--tick) 0 1px, transparent 1px calc(700% / var(--n))) right bottom / 100% 1rem no-repeat,
+    repeating-linear-gradient(to left, var(--tick) 0 1px, transparent 1px calc(var(--major) * 100% / var(--n))) right bottom / 100% 1rem no-repeat,
     repeating-linear-gradient(to left, var(--tick) 0 1px, transparent 1px calc(100% / var(--n))) right bottom / 100% 0.45rem no-repeat;
 }
 .ruler[data-dense] {
   /* Too many days for the width: weekly ticks only. */
   background:
     linear-gradient(var(--line), var(--line)) left bottom / 100% 1px no-repeat,
-    repeating-linear-gradient(to left, var(--tick) 0 1px, transparent 1px calc(700% / var(--n))) right bottom / 100% 0.7rem no-repeat;
+    repeating-linear-gradient(to left, var(--tick) 0 1px, transparent 1px calc(var(--major) * 100% / var(--n))) right bottom / 100% 0.7rem no-repeat;
 }
 .ruler::after {
   content: '';
@@ -341,17 +345,32 @@ main { flex: 1 0 auto; }
   background: var(--accent);
 }
 
-/* State: counting vs. "coming soon". Without JS the page shows "soon". */
+/* State: the counter shows only once gate.js has filled it in
+   (data-state="count"). Without JS, or with an invalid or past date, the
+   page says "soon". While a valid date waits for gate.js ("pending") the
+   soon text is held back briefly; if the script never renders, it appears. */
 :root:not([data-state="count"]) .count { display: none; }
 :root[data-state="count"] .soon { display: none; }
+:root[data-state="pending"] .soon {
+  visibility: hidden;
+  animation: gate-fallback 0s linear 2s forwards;
+}
+@keyframes gate-fallback { to { visibility: visible; } }
 
 .soon { margin-top: clamp(0.5rem, 2vh, 1.25rem); }
 .soon__text {
   font-family: 'Instrument Serif', Georgia, serif;
   font-size: clamp(3.5rem, 10vw, 9.5rem);
-  line-height: 0.95;
+  line-height: 1;
   letter-spacing: -0.015em;
-  margin-bottom: clamp(0.75rem, 2vh, 1.25rem);
+  padding-bottom: 0.12em; /* room for the descenders of ç, y */
+}
+.soon__note {
+  max-width: 34rem;
+  margin-top: clamp(1rem, 3vh, 1.75rem);
+  font-family: 'DM Sans', system-ui, sans-serif;
+  font-size: clamp(1.0625rem, 1.3vw, 1.25rem);
+  line-height: 1.5;
 }
 
 /* ---- Contact -------------------------------------------------------- */
@@ -366,10 +385,13 @@ main { flex: 1 0 auto; }
 .contact__about {
   display: flex;
   flex-direction: column;
-  gap: 1rem;
+  justify-content: space-between;
+  gap: 2rem;
   max-width: 34rem;
   padding-top: 0.25rem;
 }
+.reach { display: flex; flex-direction: column; gap: 0.75rem; }
+.reach .locations { font-size: 0.9375rem; color: var(--muted); }
 .intro { font-size: 1.0625rem; line-height: 1.6; }
 .mail { color: var(--muted); }
 .mail a { color: var(--ink); font-weight: 500; overflow-wrap: anywhere; }
@@ -378,7 +400,6 @@ main { flex: 1 0 auto; }
   display: flex;
   flex-direction: column;
   gap: 0.875rem;
-  max-width: 42rem;
 }
 .form__title {
   margin: 0 0 0.125rem;
@@ -414,7 +435,14 @@ input:focus-visible, textarea:focus-visible {
   border-color: var(--ink);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent);
 }
-input[aria-invalid="true"], textarea[aria-invalid="true"] { border-color: var(--err); }
+input[aria-invalid="true"], textarea[aria-invalid="true"] {
+  border-color: var(--err);
+  box-shadow: inset 0 0 0 1px var(--err);
+}
+input[aria-invalid="true"]:focus-visible, textarea[aria-invalid="true"]:focus-visible {
+  border-color: var(--err);
+  box-shadow: inset 0 0 0 1px var(--err), 0 0 0 4px color-mix(in srgb, var(--err) 30%, transparent);
+}
 
 /* Honeypot: off-screen for people, still in the form for bots. */
 .hp {
@@ -492,6 +520,7 @@ input[aria-invalid="true"], textarea[aria-invalid="true"] { border-color: var(--
 
 .signin {
   display: grid;
+  align-content: center; /* main fills the height: centre the composition */
   grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
   align-items: start;
   gap: 2.5rem clamp(2rem, 7vw, 7rem);
@@ -537,12 +566,14 @@ input[aria-invalid="true"], textarea[aria-invalid="true"] { border-color: var(--
   .signin,
   .launch { grid-template-columns: minmax(0, 1fr); }
 
+  /* Two equal columns across the full width: the second column starts at
+     the same place whatever the digits, and a three-digit day count fits. */
   .count__clock {
     display: grid;
-    grid-template-columns: repeat(2, max-content);
-    column-gap: clamp(1rem, 5vw, 2.5rem);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 1rem;
     row-gap: 0.1em;
-    font-size: clamp(3.25rem, 18.5vw, 8.5rem);
+    font-size: clamp(3.25rem, 21vw, 8.5rem);
   }
   .count--small .count__clock { font-size: clamp(2.5rem, 11vw, 4.75rem); }
 
@@ -560,6 +591,16 @@ input[aria-invalid="true"], textarea[aria-invalid="true"] { border-color: var(--
   .lbl { margin-left: 0.3rem; }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .count[data-ready] .count__clock { transition: none; }
+@media (max-width: 400px) {
+  .bar { gap: 0.5rem; }
+  .tools { gap: 0; }
+  .tool { padding: 0 0.45rem; }
+  .tool--icon { width: 2.25rem; }
+  .tool__long { display: none; }
+  .tool__short { display: inline; }
 }
+
+@media (max-width: 340px) {
+  .shell { --pad: 1rem; }
+}
+

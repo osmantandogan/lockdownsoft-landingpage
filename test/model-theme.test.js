@@ -238,3 +238,104 @@ test('fonts ship with their licences', () => {
   assert.ok(files.some((f) => /^instrument-serif.*latin-ext.*\.woff2$/.test(f)));
   for (const lic of ['OFL-DMSans.txt', 'OFL-InstrumentSerif.txt']) assert.ok(files.includes(lic), lic);
 });
+
+// ---- launch date format (kept identical in the boot scripts and gate.js) ----
+
+const LAUNCH_MARKER = /\/\*launch-format\*\/\s*\/(\^.*?\$)\//;
+
+function launchSources() {
+  const theme = load();
+  const js = readFileSync(join(THEME_DIR, 'assets', 'gate.js'), 'utf8');
+  return { 'page.html': theme.page, 'login.html': theme.login, 'gate.js': js };
+}
+
+function launchFormat() {
+  const m = launchSources()['gate.js'].match(LAUNCH_MARKER);
+  assert.ok(m, 'gate.js marks its launch-date regex with /*launch-format*/');
+  return new RegExp(m[1]);
+}
+
+/** parseLaunch from gate.js, evaluated on its own (it is a pure function). */
+function parseLaunch() {
+  const js = launchSources()['gate.js'];
+  const start = js.indexOf('// launch-parse-start');
+  const end = js.indexOf('// launch-parse-end');
+  assert.ok(start !== -1 && end > start, 'gate.js marks parseLaunch');
+  // eslint-disable-next-line no-new-func
+  return new Function(`${js.slice(start, end)}\nreturn parseLaunch;`)();
+}
+
+test('launch-date regex is identical in both boot scripts and gate.js', () => {
+  const found = Object.entries(launchSources()).map(([name, src]) => {
+    const all = [...src.matchAll(new RegExp(LAUNCH_MARKER.source, 'g'))];
+    assert.equal(all.length, 1, `${name} has exactly one marked launch-date regex`);
+    return all[0][1];
+  });
+  assert.equal(new Set(found).size, 1, found.join('\n'));
+});
+
+const ACCEPTED = [
+  '2027-01-21T10:00:00+03:00',
+  '2027-01-21T07:00:00Z',
+  '2027-01-21T07:00:00.000Z',
+  '2027-01-21T10:00:00.5-05:30',
+  '2027-01-21T10:00+03:00',
+];
+const REJECTED = [
+  '', '2027-01-21', '2027-01-21T10:00:00', '2027-01-21T10:00', '2027-01-21 10:00:00+03:00',
+  '2027-01-21T10:00:00+0300', '2027-01-21T10:00:00+03', '2027-1-21T10:00:00Z', '2027-01-21t10:00:00z',
+  'March 1, 2027', 'Thu, 21 Jan 2027 07:00:00 GMT', '1800000000000', ' 2027-01-21T07:00:00Z',
+];
+
+test('launch-date format accepts only full timestamps with an explicit offset', () => {
+  const re = launchFormat();
+  for (const s of ACCEPTED) assert.ok(re.test(s), `accepts ${s}`);
+  for (const s of REJECTED) assert.ok(!re.test(s), `rejects ${JSON.stringify(s)}`);
+});
+
+test('parseLaunch returns the instant for valid input and NaN otherwise', () => {
+  const parse = parseLaunch();
+  assert.equal(parse('2027-01-21T10:00:00+03:00'), Date.UTC(2027, 0, 21, 7));
+  assert.equal(parse('2027-01-21T07:00:00Z'), Date.UTC(2027, 0, 21, 7));
+  for (const s of [...REJECTED, '2027-13-40T10:00:00Z', null, undefined, 42]) {
+    assert.ok(Number.isNaN(parse(s)), `NaN for ${JSON.stringify(s)}`);
+  }
+});
+
+test('boot scripts never show the counter: only gate.js switches to counting', () => {
+  const { 'page.html': page, 'login.html': login } = launchSources();
+  for (const [name, tpl] of [['page.html', page], ['login.html', login]]) {
+    const boot = tpl.match(/<script>([\s\S]*?)<\/script>/);
+    assert.ok(boot, `${name} has an inline boot script`);
+    assert.match(boot[1], /'pending'/);
+    assert.doesNotMatch(boot[1], /'count'/);
+  }
+  assert.match(launchSources()['gate.js'], /'data-state', 'count'/);
+});
+
+// ---- texts ----
+
+test('every text key is used by a template', () => {
+  const theme = load();
+  const both = theme.page + theme.login;
+  for (const k of Object.keys(theme.texts.tr)) {
+    assert.ok(both.includes(`{{t_${k}}}`), `unused text key ${k}`);
+  }
+});
+
+test('screen-reader sentence takes whole unit phrases', () => {
+  const theme = load();
+  for (const lang of ['tr', 'en']) {
+    const s = theme.texts[lang].remaining_sr;
+    for (const p of ['{days}', '{hours}', '{minutes}']) assert.ok(s.includes(p), `${lang} ${p}`);
+    assert.doesNotMatch(s, /\{(days|hours|minutes)\} (gün|saat|dakika|days?|hours?|minutes?)\b/);
+  }
+});
+
+test('login card has its own heading', () => {
+  const theme = load();
+  for (const lang of ['tr', 'en']) {
+    const form = formHtml(render(theme.login, vars(theme, lang)), '/_gate/login');
+    assert.match(form, new RegExp(`<h2[^>]*>${theme.texts[lang].login_form_title}</h2>`));
+  }
+});

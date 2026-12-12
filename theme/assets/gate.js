@@ -54,6 +54,17 @@
 
   /* ---- Countdown ---------------------------------------------------- */
 
+  // launch-parse-start
+  // A launch date counts only as a full ISO 8601 timestamp with an explicit
+  // Z or +HH:MM offset; anything else means "no date" and the page says
+  // "soon". The same regex is in the boot scripts of page.html and
+  // login.html: keep the three identical (test/model-theme.test.js checks).
+  var LAUNCH_FORMAT = /*launch-format*/ /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/;
+  function parseLaunch(s) {
+    return typeof s === 'string' && LAUNCH_FORMAT.test(s) ? Date.parse(s) : NaN;
+  }
+  // launch-parse-end
+
   function pad(n) {
     return n < 10 ? '0' + n : String(n);
   }
@@ -72,14 +83,18 @@
       cells = el.children;
     }
     for (var j = 0; j < text.length; j++) {
-      if (cells[j].textContent !== text[j]) cells[j].textContent = text[j];
+      if (cells[j].textContent !== text[j]) {
+        cells[j].textContent = text[j];
+        // The CSS uses this to move a narrow "1" towards its neighbour.
+        cells[j].setAttribute('data-d', text[j]);
+      }
     }
   }
 
   function setupCountdown() {
     var blocks = document.querySelectorAll('[data-countdown]');
     if (blocks.length === 0) return;
-    var target = Date.parse(root.getAttribute('data-launch') || '');
+    var target = parseLaunch(root.getAttribute('data-launch'));
     var lang = root.getAttribute('lang') || undefined;
 
     for (var b = 0; b < blocks.length; b++) {
@@ -112,13 +127,26 @@
       }
     }
 
+    function phrase(block, unit, v) {
+      var lbl = block.querySelector('[data-unit="' + unit + '"] .lbl');
+      return lbl ? v + ' ' + lbl.getAttribute(v === 1 ? 'data-one' : 'data-many') : String(v);
+    }
+
+    /* Ruler scale: days until the last day, then hours, minutes, seconds.
+       `major` is the taller tick: a week, 6 hours, 15 minutes, 15 seconds. */
+    function scale(parts) {
+      if (parts.days > 0) return { n: parts.days + 1, major: 7 };
+      if (parts.hours > 0) return { n: parts.hours + 1, major: 6 };
+      if (parts.minutes > 0) return { n: parts.minutes + 1, major: 15 };
+      return { n: parts.seconds + 1, major: 15 };
+    }
+
     function render() {
       var left = target - Date.now();
       if (isNaN(left) || left <= 0) {
         soon();
         return;
       }
-      root.setAttribute('data-state', 'count');
       var total = Math.floor(left / 1000);
       var parts = {
         days: Math.floor(total / 86400),
@@ -138,21 +166,25 @@
           var word = lbl.getAttribute(v === 1 ? 'data-one' : 'data-many');
           if (lbl.textContent !== word) lbl.textContent = word;
         }
-        var ruler = block.querySelector('[data-ruler]');
+      }
+      // Only now, with every digit filled in, does the counter replace "soon".
+      root.setAttribute('data-state', 'count');
+      var sc = scale(parts);
+      for (var k = 0; k < blocks.length; k++) {
+        var ruler = blocks[k].querySelector('[data-ruler]');
         if (ruler) {
-          var n = Math.max(1, parts.days + 1);
-          ruler.style.setProperty('--n', String(n));
-          ruler.toggleAttribute('data-dense', ruler.clientWidth / n < 5);
+          ruler.style.setProperty('--n', String(sc.n));
+          ruler.style.setProperty('--major', String(sc.major));
+          ruler.toggleAttribute('data-dense', ruler.clientWidth / sc.n < 5);
         }
         // Polite, and at most once per minute.
-        var sr = block.querySelector('[data-count-sr]');
+        var sr = blocks[k].querySelector('[data-count-sr]');
         if (sr && minuteKey !== lastMinute) {
           sr.textContent = sr.getAttribute('data-template')
-            .replace('{days}', parts.days)
-            .replace('{hours}', parts.hours)
-            .replace('{minutes}', parts.minutes);
+            .replace('{days}', phrase(blocks[k], 'days', parts.days))
+            .replace('{hours}', phrase(blocks[k], 'hours', parts.hours))
+            .replace('{minutes}', phrase(blocks[k], 'minutes', parts.minutes));
         }
-        if (!block.hasAttribute('data-ready')) block.setAttribute('data-ready', '');
       }
       lastMinute = minuteKey;
       // Wake just after the next whole second of the remaining time.
