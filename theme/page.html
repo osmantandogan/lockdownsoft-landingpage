@@ -50,7 +50,7 @@
       <div class="contact-body">
         <h2 id="contact-title">{{t_form_title}}</h2>
         <p class="contact-intro">{{t_form_intro}}</p>
-        <form class="contact-form" method="post" action="/_gate/form" novalidate>
+        <form class="contact-form" method="post" action="/_gate/form" novalidate aria-describedby="form-status">
           <div class="row">
             <div class="field-group">
               <label for="f-name">{{t_label_name}}</label>
@@ -72,16 +72,16 @@
           <input type="hidden" name="ts" value="{{form_ts}}">
           {{#turnstile_site_key}}<div class="cf-turnstile" data-sitekey="{{turnstile_site_key}}" data-language="{{lang}}" data-size="flexible"></div>
           <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&amp;onload=klasikTurnstileReady" async defer></script>{{/turnstile_site_key}}
+          <p class="form-status" id="form-status" role="status" aria-live="polite">
+            <span data-msg="error_invalid">{{t_error_invalid}}</span>
+            <span data-msg="error_rate">{{t_error_rate}}</span>
+            <span data-msg="error_verify">{{t_error_verify}}</span>
+            <span data-msg="error_network">{{t_error_network}}</span>
+          </p>
           <div class="form-foot">
-            <p class="form-status" role="status">
-              <span data-msg="error_invalid">{{t_error_invalid}}</span>
-              <span data-msg="error_rate">{{t_error_rate}}</span>
-              <span data-msg="error_verify">{{t_error_verify}}</span>
-              <span data-msg="error_network">{{t_error_network}}</span>
-            </p>
+            <p class="privacy-note">{{t_privacy_note}}</p>
             <button class="button" type="submit" data-sending="{{t_sending}}">{{t_send}}</button>
           </div>
-          <p class="privacy-note">{{t_privacy_note}}</p>
         </form>
       </div>
       <div class="sent" data-msg="sent" tabindex="-1">

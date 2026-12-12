@@ -59,6 +59,34 @@
     var running = false;
     var REPEL = 220;
     var LINK = 230;
+    // Text the shapes must not cross: they fade out as they approach it.
+    var PROTECT = '.topbar .logo, .tools, .status, h1, .subtitle, .mail, .locations, .footer p, .login-link';
+    var FADE = 72;   // set per viewport in resize()
+    var zones = [];
+    var narrow = 1;
+    var FLOOR = 0;   // how much of a shape survives over text
+
+    function measureZones() {
+      zones = [];
+      var els = document.querySelectorAll(PROTECT);
+      for (var i = 0; i < els.length; i++) {
+        var r = els[i].getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) zones.push(r);
+      }
+    }
+
+    // 0 over protected text, rising to 1 at FADE px away from it.
+    function clearance(x, y, radius) {
+      var f = 1;
+      for (var i = 0; i < zones.length; i++) {
+        var z = zones[i];
+        var dx = Math.max(z.left - x, 0, x - z.right);
+        var dy = Math.max(z.top - y, 0, y - z.bottom);
+        var d = Math.sqrt(dx * dx + dy * dy) - radius;
+        if (d < FADE) f = Math.min(f, Math.max(0, d / FADE));
+      }
+      return FLOOR + (1 - FLOOR) * f * f * (3 - 2 * f);
+    }
 
     function readInk() {
       var m = getComputedStyle(document.body).color.match(/\d+(\.\d+)?/g);
@@ -87,6 +115,11 @@
       canvas.width = Math.round(W * dpr);
       canvas.height = Math.round(H * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      narrow = W < 720 ? .7 : 1;
+      // On phones the text spans the whole width: shapes only dim over it.
+      FADE = W < 720 ? 32 : 72;
+      FLOOR = W < 720 ? .3 : 0;
+      measureZones();
       var want = Math.max(10, Math.min(28, Math.round(W * H / 46000)));
       while (shapes.length < want) shapes.push(makeShape());
       shapes.length = want;
@@ -121,7 +154,7 @@
       ctx.save();
       ctx.translate(s.x, s.y);
       ctx.rotate(s.rot);
-      ctx.strokeStyle = 'rgba(' + ink + ',' + Math.min(1, s.alpha * inkScale) + ')';
+      ctx.strokeStyle = 'rgba(' + ink + ',' + Math.min(1, s.alpha * inkScale * narrow * s.clear) + ')';
       ctx.lineWidth = s.width;
       var h = s.size / 2;
       ctx.beginPath();
@@ -158,14 +191,19 @@
         ctx.fillStyle = g;
         ctx.fillRect(glow.x - 340, glow.y - 340, 680, 680);
       }
-      for (var i = 0; i < shapes.length; i++) drawShape(shapes[i]);
+      for (var i = 0; i < shapes.length; i++) {
+        shapes[i].clear = clearance(shapes[i].x, shapes[i].y, shapes[i].size / 2);
+        if (shapes[i].clear > 0.01) drawShape(shapes[i]);
+      }
       ctx.lineWidth = .8;
       for (var a = 0; a < shapes.length; a++) {
         for (var b = a + 1; b < shapes.length; b++) {
           var dx = shapes[a].x - shapes[b].x, dy = shapes[a].y - shapes[b].y;
           var d = Math.sqrt(dx * dx + dy * dy);
-          if (d < LINK) {
-            ctx.strokeStyle = 'rgba(' + ink + ',' + (.06 * (1 - d / LINK) * inkScale) + ')';
+          var lineClear = Math.min(shapes[a].clear, shapes[b].clear,
+            clearance((shapes[a].x + shapes[b].x) / 2, (shapes[a].y + shapes[b].y) / 2, 0));
+          if (d < LINK && lineClear > 0.01) {
+            ctx.strokeStyle = 'rgba(' + ink + ',' + (.06 * (1 - d / LINK) * inkScale * narrow * lineClear) + ')';
             ctx.beginPath();
             ctx.moveTo(shapes[a].x, shapes[a].y);
             ctx.lineTo(shapes[b].x, shapes[b].y);
@@ -198,6 +236,9 @@
     window.addEventListener('blur', leavePointer);
     window.addEventListener('pointerup', function (e) { if (e.pointerType !== 'mouse') leavePointer(); });
     window.addEventListener('resize', function () { resize(); if (!running) draw(); });
+    // Text moves under the fixed canvas when the page scrolls or fonts swap.
+    window.addEventListener('scroll', function () { measureZones(); if (!running) draw(); }, { passive: true });
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { measureZones(); if (!running) draw(); });
     motionQuery.addEventListener('change', start);
     schemeListeners.push(function () { readInk(); if (!running) draw(); });
 

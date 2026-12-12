@@ -91,7 +91,12 @@
   --danger: light-dark(#a4302e, #f2a7a2);
   --accent-default: light-dark(#1f7650, #79c9a2);
   --accent: var(--accent-default);
-  --shadow: light-dark(0 30px 60px -40px rgb(23 24 27 / .35), 0 30px 60px -40px rgb(0 0 0 / .8));
+  /* Field outlines: at least 3:1 against both the field and the panel. */
+  --field-border:       light-dark(#85888e, #6e7076);
+  --field-border-hover: light-dark(#5f6268, #8b8d93);
+  /* light-dark() takes colours only, so the shadow geometry is shared. */
+  --shadow-near: light-dark(rgb(23 24 27 / .07), rgb(0 0 0 / .35));
+  --shadow-far:  light-dark(rgb(23 24 27 / .16), rgb(0 0 0 / .55));
 
   --serif: 'Instrument Serif', 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif;
   --sans: 'DM Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
@@ -107,7 +112,8 @@
     --line: rgb(236 235 231 / .13); --line-strong: rgb(236 235 231 / .28);
     --grid: rgb(236 235 231 / .035); --panel: rgb(20 21 24 / .66);
     --field: rgb(236 235 231 / .045); --danger: #f2a7a2; --accent-default: #79c9a2;
-    --shadow: 0 30px 60px -40px rgb(0 0 0 / .8);
+    --field-border: #6e7076; --field-border-hover: #8b8d93;
+    --shadow-near: rgb(0 0 0 / .35); --shadow-far: rgb(0 0 0 / .55);
   }
 }
 
@@ -248,11 +254,12 @@ a { color: inherit; }
 
 .stage {
   display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(0, 27rem);
-  align-items: center;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 28.5rem);
+  align-items: start;
+  align-content: start;
   column-gap: clamp(3rem, 8vw, 8.5rem);
   row-gap: 3.5rem;
-  padding: clamp(2.5rem, 6vh, 4.5rem) 0;
+  padding: clamp(2rem, 6vh, 5rem) 0 clamp(1.5rem, 3vh, 3rem);
 }
 
 .footer {
@@ -276,7 +283,7 @@ a { color: inherit; }
 
 /* ---- Hero ---- */
 
-.hero { max-width: 40rem; }
+.hero { max-width: 40rem; padding-top: clamp(0rem, 2vh, 1.25rem); }
 
 .status {
   display: inline-flex;
@@ -398,7 +405,7 @@ h1 em {
   background: var(--panel);
   -webkit-backdrop-filter: blur(18px) saturate(1.1);
   backdrop-filter: blur(18px) saturate(1.1);
-  box-shadow: var(--shadow);
+  box-shadow: 0 1px 2px var(--shadow-near), 0 12px 24px -12px var(--shadow-near), 0 36px 72px -28px var(--shadow-far);
   padding: clamp(1.5rem, 2.6vw, 2rem);
 }
 
@@ -420,12 +427,13 @@ h1 em {
 .contact-form,
 .login-form {
   margin-top: 1.5rem;
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: 1rem;
 }
 .row {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
 }
 
@@ -444,7 +452,7 @@ textarea {
   min-width: 0;
   margin: 0;
   padding: .7rem .85rem;
-  border: 1px solid var(--line);
+  border: 1px solid var(--field-border);
   border-radius: var(--radius-field);
   background: var(--field);
   color: var(--ink);
@@ -453,20 +461,23 @@ textarea {
 }
 textarea {
   resize: vertical;
-  min-height: 6.75rem;
+  min-height: 5.75rem;
   max-height: 20rem;
   line-height: 1.5;
 }
 input:hover,
-textarea:hover { border-color: var(--line-strong); }
-input:focus,
-textarea:focus {
-  outline: none;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 28%, transparent);
-}
+textarea:hover { border-color: var(--field-border-hover); }
 input[aria-invalid="true"],
 textarea[aria-invalid="true"] { border-color: var(--danger); }
+/* Focus is an accent ring outside the border, so it stays visible on top
+   of the danger border of an invalid field. */
+input:focus,
+textarea:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+input:focus:not([aria-invalid="true"]),
+textarea:focus:not([aria-invalid="true"]) { border-color: var(--accent); }
 
 /* Honeypot: off-screen, out of the tab order, hidden from assistive tech. */
 .hp {
@@ -509,8 +520,15 @@ textarea[aria-invalid="true"] { border-color: var(--danger); }
 .button:focus-visible { border-radius: 999px; }
 .button[aria-disabled="true"] { opacity: .6; cursor: progress; }
 
+.contact-form .form-foot {
+  justify-content: space-between;
+  gap: 1.5rem;
+  margin-top: .25rem;
+}
 .privacy-note {
-  margin-top: -.25rem;
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 17rem;
   color: var(--quiet);
   font-size: .75rem;
   line-height: 1.5;
@@ -519,27 +537,34 @@ textarea[aria-invalid="true"] { border-color: var(--danger); }
 
 /* Form status: one message per state; the right one is shown by data-flash
    (set by the server for plain POSTs, by klasik.js otherwise). */
+/* The live region is always rendered so text inserted later is announced.
+   Empty, it has no height and the negative margin cancels its grid gap. */
 .form-status {
-  flex: 1 1 auto;
-  min-width: 0;
+  margin: -1rem 0 0;
   color: var(--danger);
   font-size: .8125rem;
   line-height: 1.45;
 }
-.form-status:empty { display: none; }
+.contact[data-flash^="error"] .form-status { margin-top: 0; }
 .form-status > span { display: none; }
 .contact[data-flash="error_invalid"] [data-msg="error_invalid"],
 .contact[data-flash="error_rate"] [data-msg="error_rate"],
 .contact[data-flash="error_verify"] [data-msg="error_verify"],
 .contact[data-flash="error_network"] [data-msg="error_network"] { display: inline; }
 
+/* Form and success view share one grid cell, so the panel keeps its size
+   and position when one replaces the other. */
+.contact { display: grid; }
+.contact-body,
+.sent { grid-area: 1 / 1; min-width: 0; }
 .sent {
-  display: none;
+  visibility: hidden;
+  align-self: center;
   text-align: left;
 }
 .sent:focus { outline: none; }
-.contact[data-flash="sent"] .contact-body { display: none; }
-.contact[data-flash="sent"] .sent { display: block; }
+.contact[data-flash="sent"] .contact-body { visibility: hidden; }
+.contact[data-flash="sent"] .sent { visibility: visible; }
 .sent-mark {
   width: 3rem;
   height: 3rem;
@@ -552,6 +577,8 @@ textarea[aria-invalid="true"] { border-color: var(--danger); }
 .sent-mark path {
   stroke-dasharray: 30;
   stroke-dashoffset: 0;
+}
+.contact[data-flash="sent"] .sent-mark path {
   animation: draw .7s .15s cubic-bezier(.3, .7, .2, 1) backwards;
 }
 @keyframes draw { from { stroke-dashoffset: 30; } }
@@ -615,9 +642,15 @@ textarea[aria-invalid="true"] { border-color: var(--danger); }
   .reach { animation-delay: .34s; }
   .contact, .panel { animation-delay: .3s; }
   .footer { animation-delay: .45s; }
+  /* Edge rows only fade: moving them could push past a page that fits the
+     viewport exactly and flash a scrollbar. */
+  .topbar, .footer { animation-name: fade; }
 }
 @keyframes rise {
   from { opacity: 0; transform: translateY(14px); }
+}
+@keyframes fade {
+  from { opacity: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -640,7 +673,6 @@ textarea[aria-invalid="true"] { border-color: var(--danger); }
 }
 
 @media (max-width: 520px) {
-  .row { grid-template-columns: minmax(0, 1fr); }
   h1 { font-size: clamp(2.6rem, 11.5vw, 3.4rem); }
   .subtitle { font-size: 1rem; }
   .reach { flex-direction: column; align-items: flex-start; }
@@ -650,8 +682,9 @@ textarea[aria-invalid="true"] { border-color: var(--danger); }
   .locations svg { margin-top: .2rem; }
   .loc-list { display: flex; flex-direction: column; gap: .15rem; }
   .loc-list > span + span::before { content: none; }
-  .form-foot { flex-direction: column-reverse; align-items: stretch; }
-  .form-foot .button { width: 100%; }
+  .contact-form .form-foot { flex-direction: column-reverse; align-items: stretch; gap: 1rem; }
+  .contact-form .form-foot .button { width: 100%; }
+  .privacy-note { max-width: none; }
   .login-form .form-foot { flex-direction: column-reverse; align-items: center; gap: 1.25rem; }
   .footer { flex-direction: column; align-items: flex-start; gap: .5rem; }
 }

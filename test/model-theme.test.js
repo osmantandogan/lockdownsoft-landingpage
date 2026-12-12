@@ -169,6 +169,17 @@ test('flash state is rendered and every state has a message', () => {
   assert.match(page(), /data-msg="error_network"/);
 });
 
+test('form status is a persistent, addressable live region', () => {
+  const html = page({ flash: 'error_rate' });
+  assert.match(html, /<p class="form-status" id="form-status" role="status"/);
+  assert.match(formBlock(html, '/_gate/form'), /aria-describedby="form-status"/);
+  // Hiding the empty region would drop it from the accessibility tree,
+  // and text inserted into it later would not be announced.
+  const css = readFileSync(new URL('../theme/assets/klasik.css', import.meta.url), 'utf8');
+  assert.doesNotMatch(css, /\.form-status:empty/);
+  assert.doesNotMatch(css, /\.form-status\s*\{[^}]*display:\s*none/);
+});
+
 test('language switch links to the other language', () => {
   assert.match(page({}, 'tr'), /href="\/\?lang=en"/);
   assert.match(page({}, 'en'), /href="\/\?lang=tr"/);
