@@ -42,6 +42,9 @@ her proje için ayrı dal açmaya gerek yoktur.
 
 Aşağıdaki adımlar her proje için bir kez yapılır.
 
+> Tırnak içindeki menü adları ("+ New", "Storages", "Domains", "Terminal" gibi)
+> Coolify'ın sürümüne göre biraz farklı olabilir; aynı işi gören bölümü arayın.
+
 1. **Yeni uygulama oluşturun.** Projenin bulunduğu Coolify projesinde
    "+ New" → bu depoyu seçin.
 2. **Dalı seçin.** Branch olarak `model/klasik` ya da `model/geri-sayim` yazın
@@ -50,13 +53,22 @@ Aşağıdaki adımlar her proje için bir kez yapılır.
 4. **Ortam ayarlarını girin** (Environment Variables). En azından:
    - `UPSTREAM_URL` – arkadaki yazılımın **iç** adresi (aşağıdaki 7. adıma bakın)
    - `GATE_USERS` – kullanıcılar (bkz. bölüm 3)
-   - `SESSION_SECRET` – en az 32 karakterlik rastgele metin
+   - `SESSION_SECRET` – en az 32 karakterlik rastgele metin. Üretmek için kendi
+     bilgisayarınızda ya da Coolify terminalinde `openssl rand -base64 48`
+     komutunu çalıştırıp çıkan satırı kopyalayın. Örnek metinler ya da tek bir
+     karakterin tekrarı (ör. `aaaa...`) kabul edilmez.
    - `PROJECT_NAME` – sayfada görünecek proje adı
 
-   Bütün ayarların listesi bölüm 11'deki tablodadır.
-5. **Kalıcı depolama ekleyin.** "Storages" bölümünden bir volume ekleyin,
-   hedef klasör `/data` olsun. Form kayıtları burada durur; eklenmezse her
-   yeniden yayında kayıtlar silinir.
+   Bütün ayarların listesi bölüm 11'deki tablodadır. `.env.example` dosyasında
+   `GATE_USERS` ve `SESSION_SECRET` bilerek boştur: bu ikisini siz doldurmadan,
+   `UPSTREAM_URL` verilmişse servis başlamaz. Böylece örnek dosya kopyalanıp
+   olduğu gibi kullanılsa bile kapı açık kalmaz.
+5. **Kalıcı depolama ekleyin.** "Storages" bölümünden bir **volume** ekleyin
+   (sunucudaki bir klasörü bağlama/"bind mount" değil), hedef klasör `/data`
+   olsun. Form kayıtları burada durur; eklenmezse her yeniden yayında kayıtlar
+   silinir. Volume olması önemlidir: kapı güvenlik için yönetici (root) olmayan
+   bir kullanıcıyla çalışır ve sunucuda root'a ait bir klasöre yazamaz;
+   Coolify'ın volume'u ise ilk açılışta kapının yazabileceği şekilde oluşur.
 6. **Alan adını kapıya taşıyın.** Projenin alan adını (ör. `https://ornek.com`)
    arkadaki yazılımdan silip kapı uygulamasının "Domains" alanına yazın.
 7. **Arkadaki yazılımın dışarıya açık alan adını kaldırın.** Yazılımın kendi
@@ -219,17 +231,33 @@ Form içeriği, e-posta adresi ve kullanıcı adı **gönderilmez**. Giriş yapm
 kişinin arkadaki yazılımdaki gezinmesi ölçülmez. Ekran boyutu gibi yalnızca
 tarayıcının bildiği bilgiler Umami'de boş kalır.
 
-**Umami tarafındaki ayar (ülke ve tekil ziyaretçi için gerekli):**
+Bildirimlerde sayfanın yalnızca yolu gider (ör. `/hakkimizda`); adresteki `?`
+sonrası kısım ve gelinen sayfanın `?` sonrası kısmı gönderilmez, çünkü orada
+e-posta adresi ya da şifre bağlantısı gibi bilgiler olabilir.
+
+**Umami tarafındaki ayar (ülke ve tekil ziyaretçi için; doğrulanmadı, kendi
+Umami'nizde kontrol edin):**
 Kapı, ziyaretçinin IP adresini `X-Forwarded-For` başlığıyla gönderir. Umami'nin
 bu başlığa bakması için **Umami servisinin** ortam ayarlarına şunu ekleyip
-Umami'yi yeniden başlatın:
+Umami'yi yeniden başlatmanız gerektiğini düşünüyoruz:
 
 ```
 CLIENT_IP_HEADER=x-forwarded-for
 ```
 
-Bu ayar yapılmazsa Umami bütün ziyaretleri kapının sunucusundan geliyormuş gibi
-sayabilir (tek ülke, az sayıda tekil ziyaretçi).
+Bu ayarın adı ve etkisi Umami belgelerinden doğrulanamadı; aşağıdaki nottaki
+kontrolü mutlaka yapın. Ayar gerekiyorsa ve yapılmazsa Umami bütün ziyaretleri
+kapının sunucusundan geliyormuş gibi sayabilir (tek ülke, az sayıda tekil
+ziyaretçi).
+
+**`UMAMI_URL` için mümkünse Umami'nin iç adresini kullanın.** `UMAMI_URL`
+Umami'nin dışarıya açık adresi olursa (ör. `https://umami.lockdownsoft.tech`),
+istek önce Umami'nin önündeki vekil sunucudan (Coolify'ın Traefik'i, varsa
+Cloudflare) geçer. Bu vekil, kapının gönderdiği ziyaretçi IP'sini kendi
+gördüğü adresle (kapının sunucusu) değiştirebilir ya da üzerine ekleyebilir.
+Kapı ile Umami aynı sunucuda ve aynı Coolify ağındaysa Umami'nin iç adresini
+yazın, ör. `UMAMI_URL=http://umami-konteyner-adi:3000`; istek o zaman araya
+vekil girmeden doğrudan Umami'ye gider.
 
 > **Önemli – ilk kurulumda kontrol edin.** Bu bildirimin biçimi ve
 > `CLIENT_IP_HEADER` ayarı, kurulum sırasında Umami'nin resmi belgelerinden
@@ -260,7 +288,7 @@ bekliyor ya da kapalı (SMTP ayarlı değil).
 | `UPSTREAM_URL` | Arkadaki yazılımın iç adresi. Boşsa kapı yalnızca bakım sayfası + form olur. | `http://uygulama:8080` |
 | `GATE_ROUTES` | Birden fazla alan adı için "alan adı=iç adres" listesi; `UPSTREAM_URL` yerine geçer. | `ornek.com=http://web:3000,panel.ornek.com=http://panel:8080` |
 | `GATE_USERS` | Giriş yapabilecek kişiler: `kullanıcı:özet`, virgülle ayrılır (bölüm 3). | `osman:scrypt.AAA.BBB` |
-| `SESSION_SECRET` | Oturum çerezini imzalayan gizli metin, en az 32 karakter. Değiştirilirse herkesin oturumu kapanır. | `openssl rand -base64 48` çıktısı |
+| `SESSION_SECRET` | Oturum çerezini imzalayan gizli metin, en az 32 karakter. Örnek metinler ve tek karakter tekrarı kabul edilmez. Değiştirilirse herkesin oturumu kapanır. | `openssl rand -base64 48` çıktısı |
 | `SESSION_DAYS` | Girişin kaç gün geçerli kalacağı. | `7` |
 | `COOKIE_DOMAIN` | Tek girişin geçerli olacağı üst alan adı (bölüm 5). | `.ornek.com` |
 | `INSECURE_COOKIES` | `true` yalnızca kendi bilgisayarında http ile denerken. Canlıda hep `false`. | `false` |
@@ -289,7 +317,9 @@ bekliyor ya da kapalı (SMTP ayarlı değil).
 | `UMAMI_URL` | Umami'nin adresi (bölüm 9). | `https://umami.lockdownsoft.tech` |
 | `UMAMI_WEBSITE_ID` | Umami'de sitenin kimliği. | `3f0c...-...` |
 
-Örnek değerlerle dolu bir liste `.env.example` dosyasındadır.
+Bütün ayarların listesi `.env.example` dosyasındadır. Oradaki gizli bilgi
+alanları (`GATE_USERS`, `SESSION_SECRET`, e-posta şifresi, Turnstile ve Umami
+anahtarları) bilerek boştur; gerçek değerleri siz girersiniz.
 Ayarlarda yanlışlık varsa (ör. kısa `SESSION_SECRET`, bozuk `GATE_USERS`)
 servis hiç başlamaz ve günlükte hangi ayarın hatalı olduğunu yazar; böylece kapı
 yanlışlıkla açık kalmaz.
@@ -325,8 +355,10 @@ ayarlarında dalı `model/klasik` ya da `model/geri-sayim` yapıp yeniden yayın
 
 **Servis başlamıyor, günlükte "Invalid configuration" yazıyor.**
 Satırda adı geçen ayarı düzeltin. En sık sebepler: `SESSION_SECRET` 32
-karakterden kısa, `GATE_USERS` biçimi bozuk, `UPSTREAM_URL` verilmiş ama
-`GATE_USERS` ya da `SESSION_SECRET` boş.
+karakterden kısa ya da örnek/çok basit bir metin ("is a placeholder or too
+simple"; `openssl rand -base64 48` ile yenisini üretin), `GATE_USERS` biçimi
+bozuk, `UPSTREAM_URL` verilmiş ama `GATE_USERS` ya da `SESSION_SECRET` boş
+(`.env.example` olduğu gibi kopyalandıysa bu ikisi boştur).
 
 **Şifremi unuttum.**
 Bölüm 3'teki komutla yeni bir özet üretin, `GATE_USERS` içindeki eski özetin
@@ -355,8 +387,11 @@ uygulamayı yeniden başlatın (kilit bellekte tutulur).
 3. Yalnızca bakım sayfasının tarayıcıda açılması sayılır; giriş yapmış
    kişilerin gezinmesi, `curl` gibi araçlar ve tarayıcı bilgisi göndermeyen
    istekler sayılmaz. Denemeyi giriş yapmamış bir tarayıcıyla (gizli pencere) yapın.
-4. Ziyaretler görünüyor ama ülke hep aynıysa: Umami servisine
-   `CLIENT_IP_HEADER=x-forwarded-for` eklenmemiştir (bölüm 9).
+4. Ziyaretler görünüyor ama ülke hep aynıysa (çoğunlukla sunucunun ülkesi):
+   büyük olasılıkla Umami ziyaretçinin IP'sini görmüyor. Umami servisinde
+   `CLIENT_IP_HEADER=x-forwarded-for` ayarlı mı bakın ve `UMAMI_URL` olarak
+   Umami'nin dışarıya açık adresi yerine iç adresini deneyin (bölüm 9). Bu
+   ayarın Umami'deki etkisi doğrulanmadı; kendi Umami'nizde deneyerek kontrol edin.
 5. Hâlâ görünmüyorsa Umami sürümünüzün belgelerinde `/api/send` adresinin ve
    `CLIENT_IP_HEADER` ayarının bu kılavuzdaki gibi olduğunu kontrol edin
    (bölüm 9'daki nota bakın).

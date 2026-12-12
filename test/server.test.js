@@ -25,7 +25,7 @@ function fakeReq(host, url = '/', headers = {}) {
 // ---- targetFor ----
 
 test('targetFor uses the single upstream for any host', () => {
-  const config = loadConfig({ UPSTREAM_URL: 'http://app:8080', GATE_USERS: 'u:scrypt.a.b', SESSION_SECRET: 'x'.repeat(32) });
+  const config = loadConfig({ UPSTREAM_URL: 'http://app:8080', GATE_USERS: 'u:scrypt.a.b', SESSION_SECRET: 'server-test-secret-server-test-secret-01' });
   assert.equal(targetFor(config, fakeReq('whatever.test'))?.href, 'http://app:8080/');
   assert.equal(targetFor(config, fakeReq(undefined))?.href, 'http://app:8080/');
 });
@@ -35,7 +35,7 @@ test('targetFor normalises host case and port and refuses unknown hosts when rou
     UPSTREAM_URL: 'http://fallback:1',
     GATE_ROUTES: 'app.test=http://app:8080,api.test=http://api:9000',
     GATE_USERS: 'u:scrypt.a.b',
-    SESSION_SECRET: 'x'.repeat(32),
+    SESSION_SECRET: 'server-test-secret-server-test-secret-01',
   });
   assert.equal(targetFor(config, fakeReq('APP.test:8443'))?.href, 'http://app:8080/');
   assert.equal(targetFor(config, fakeReq('api.TEST'))?.href, 'http://api:9000/');
@@ -55,7 +55,7 @@ test('pageVars exposes the full theme contract variable set', () => {
   const config = loadConfig({
     UPSTREAM_URL: 'http://app:8080',
     GATE_USERS: 'u:scrypt.a.b',
-    SESSION_SECRET: 'x'.repeat(32),
+    SESSION_SECRET: 'server-test-secret-server-test-secret-01',
     LOCATIONS: 'A & B|<C>',
     TEXT_TITLE_EN: 'Overridden',
     ACCENT_COLOR: '#abc',

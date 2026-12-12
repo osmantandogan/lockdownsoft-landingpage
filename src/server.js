@@ -2,7 +2,7 @@ import http from 'node:http';
 import { createReadStream } from 'node:fs';
 import { extname } from 'node:path';
 import { render, pickLang, escapeHtml } from './theme.js';
-import { splitUrl, errorMessage, send, track } from './http.js';
+import { splitUrl, errorMessage, send, track, hostOf } from './http.js';
 
 const GATE_PREFIX = '/_gate/';
 const ASSET_PREFIX = '/_gate/assets/';
@@ -29,22 +29,6 @@ const CONTENT_TYPES = {
   '.ttf': 'font/ttf',
   '.otf': 'font/otf',
 };
-
-/** Request host, lower-cased, without port or trailing dot; null when absent. */
-export function hostOf(req) {
-  const raw = req.headers?.host;
-  if (typeof raw !== 'string') return null;
-  let host = raw.trim().toLowerCase();
-  if (host.startsWith('[')) {
-    const end = host.indexOf(']');
-    host = end === -1 ? host : host.slice(0, end + 1);
-  } else {
-    const colon = host.indexOf(':');
-    if (colon !== -1) host = host.slice(0, colon);
-  }
-  if (host.endsWith('.')) host = host.slice(0, -1);
-  return host === '' ? null : host;
-}
 
 /**
  * Upstream URL for this request, or null. With GATE_ROUTES set only listed
@@ -216,6 +200,41 @@ function proxyTarget(config, deps, log, req, path) {
   return sessionUser(deps, log, req) !== null ? target : null;
 }
 
+/** Time the client gets to read a response before an unread-body socket is destroyed. */
+const UNREAD_BODY_LINGER_MS = 1000;
+
+/** The request declares a body that has not fully arrived yet. */
+function hasUnreadBody(req) {
+  if (req.complete) return false;
+  const length = Number(req.headers['content-length']);
+  return req.headers['transfer-encoding'] !== undefined || (Number.isFinite(length) && length > 0);
+}
+
+/**
+ * For every response the gate serves itself (not proxied): when the request
+ * body has not been fully received by the time the headers go out, answer
+ * with `Connection: close` and drop the socket shortly after the response
+ * is flushed, so a client cannot hold the connection by trickling a large
+ * declared body. Bodyless requests keep keep-alive. Proxied responses are
+ * left alone (long uploads, SSE). The socket is ended first and destroyed
+ * after a short linger so the client can read the answer before a reset.
+ */
+function closeOnUnreadBody(req, res, proxied) {
+  const writeHead = res.writeHead;
+  res.writeHead = function guardedWriteHead(...args) {
+    if (!proxied.has(res) && hasUnreadBody(req)) {
+      res.setHeader('Connection', 'close');
+      res.once('finish', () => {
+        const { socket } = req;
+        if (!socket || socket.destroyed) return;
+        socket.end();
+        setTimeout(() => socket.destroy(), UNREAD_BODY_LINGER_MS).unref();
+      });
+    }
+    return writeHead.apply(this, args);
+  };
+}
+
 /**
  * The gate's HTTP server. `deps = {theme, proxy, auth, form, umami,
  * limiterLogin, limiterForm, log}`; `auth`, `form` and `umami` are optional,
@@ -223,6 +242,8 @@ function proxyTarget(config, deps, log, req, path) {
  */
 export function createServer(config, deps) {
   const log = deps.log ?? console.error;
+  // Responses handed to the proxy: their bodies and duration are the app's.
+  const proxied = new WeakSet();
   async function handle(req, res) {
     const { path } = splitUrl(req.url);
 
@@ -234,6 +255,7 @@ export function createServer(config, deps) {
     if (!config.gateEnabled) {
       const target = targetFor(config, req);
       if (target !== null) {
+        proxied.add(res);
         deps.proxy.web(req, res, target);
         return;
       }
@@ -254,6 +276,7 @@ export function createServer(config, deps) {
 
     const target = proxyTarget(config, deps, log, req, path);
     if (target !== null) {
+      proxied.add(res);
       deps.proxy.web(req, res, target);
       return;
     }
@@ -262,6 +285,7 @@ export function createServer(config, deps) {
   }
 
   const server = http.createServer((req, res) => {
+    closeOnUnreadBody(req, res, proxied);
     handle(req, res).catch((err) => {
       log(`gate: request handler failed: ${errorMessage(err)}`);
       if (!res.headersSent) send(req, res, 500, 'Internal Server Error\n');

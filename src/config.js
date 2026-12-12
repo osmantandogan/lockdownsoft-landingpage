@@ -4,6 +4,14 @@ const ACCENT = /^#[0-9a-fA-F]{3,8}$/;
 const TEXT_OVERRIDE = /^TEXT_([A-Z0-9_]+)_(TR|EN)$/;
 const SCHEMES = ['auto', 'dark', 'light'];
 
+/** Example values from documentation that must never be used as a real secret. */
+const PLACEHOLDER_SECRETS = new Set(['en-az-32-karakterlik-rastgele-bir-metin-girin']);
+
+/** A known placeholder, or one character repeated. */
+function isWeakSecret(secret) {
+  return PLACEHOLDER_SECRETS.has(secret.toLowerCase()) || /^(.)\1*$/su.test(secret);
+}
+
 function fail(name, reason) {
   throw new Error(`Invalid configuration: ${name} ${reason}`);
 }
@@ -115,6 +123,9 @@ export function loadConfig(env) {
   const sessionSecret = str(env, 'SESSION_SECRET');
   if (sessionSecret !== null && sessionSecret.length < 32) {
     fail('SESSION_SECRET', 'must be at least 32 characters');
+  }
+  if (sessionSecret !== null && isWeakSecret(sessionSecret)) {
+    fail('SESSION_SECRET', 'is a placeholder or too simple; generate one, e.g. with: openssl rand -base64 48');
   }
 
   // Fail closed: a live gate in front of an upstream needs users and a secret.

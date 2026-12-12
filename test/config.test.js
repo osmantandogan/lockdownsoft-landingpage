@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { loadConfig } from '../src/config.js';
 
 const HASH = 'scrypt.c2FsdHNhbHRzYWx0c2FsdA.a2V5a2V5a2V5a2V5a2V5a2V5a2V5a2V5a2V5a2V5a2U';
-const SECRET = 'a'.repeat(32);
+const SECRET = 'config-test-secret-config-test-secret-01';
 const withUpstream = (extra = {}) => ({
   UPSTREAM_URL: 'http://app:8080',
   GATE_USERS: `alice:${HASH}`,
@@ -208,4 +208,49 @@ test('error messages never contain the secret value', () => {
   } catch (err) {
     assert.ok(!err.message.includes(secret));
   }
+});
+
+/** Parses a KEY=value env file (no quoting), skipping blanks and comments. */
+function parseEnvFile(text) {
+  const env = {};
+  for (const line of text.split(/\r?\n/)) {
+    if (line.trim() === '' || line.trimStart().startsWith('#')) continue;
+    const eq = line.indexOf('=');
+    env[line.slice(0, eq)] = line.slice(eq + 1);
+  }
+  return env;
+}
+
+test('.env.example as committed cannot start a gate in front of an upstream', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const env = parseEnvFile(await readFile(new URL('../.env.example', import.meta.url), 'utf8'));
+  assert.ok(Object.hasOwn(env, 'SESSION_SECRET') && Object.hasOwn(env, 'GATE_USERS'));
+  assert.equal(env.SESSION_SECRET, '', 'no secret in the example');
+  assert.equal(env.GATE_USERS, '', 'no users in the example');
+  for (const key of ['SMTP_PASS', 'SMTP_USER', 'TURNSTILE_SECRET_KEY', 'TURNSTILE_SITE_KEY', 'UMAMI_WEBSITE_ID']) {
+    assert.equal(env[key], '', `${key} is empty in the example`);
+  }
+  assert.throws(() => loadConfig({ ...env, UPSTREAM_URL: 'http://app:8080' }), /SESSION_SECRET|GATE_USERS/);
+  assert.throws(() => loadConfig(env), /SESSION_SECRET|GATE_USERS/, 'its own UPSTREAM_URL is set too');
+});
+
+test('weak SESSION_SECRET values are refused without echoing them', () => {
+  for (const secret of [
+    'en-az-32-karakterlik-rastgele-bir-metin-girin',
+    'a'.repeat(32),
+    'x'.repeat(64),
+    '0'.repeat(40),
+    'ş'.repeat(32),
+  ]) {
+    for (const env of [withUpstream({ SESSION_SECRET: secret }), { SESSION_SECRET: secret }]) {
+      try {
+        loadConfig(env);
+        assert.fail(`expected ${secret.slice(0, 3)}… to be refused`);
+      } catch (err) {
+        assert.match(err.message, /SESSION_SECRET/);
+        assert.ok(!err.message.includes(secret), 'value not echoed');
+      }
+    }
+  }
+  assert.doesNotThrow(() => loadConfig(withUpstream({ SESSION_SECRET: 'ab'.repeat(16) })));
 });

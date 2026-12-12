@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import net from 'node:net';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -142,6 +143,7 @@ test('server timeouts: headers are bounded, request bodies are not (long proxied
   const { gate } = await setup(t);
   assert.equal(gate.server.requestTimeout, 0);
   assert.ok(gate.server.headersTimeout > 0 && gate.server.headersTimeout <= 60000);
+  assert.ok(gate.server.keepAliveTimeout > 0 && gate.server.keepAliveTimeout <= 120000, 'idle keep-alive is bounded');
 });
 
 test('form errors re-render the page but are not counted as page views', async (t) => {
@@ -228,4 +230,83 @@ test('entry point: starts, answers, and shuts down cleanly on SIGTERM', { timeou
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+/**
+ * Raw HTTP/1.1 exchange: writes `head`, then each of `chunks` `gapMs` apart.
+ * Resolves when the server closes the socket (or after `waitMs`) with the
+ * text received and how long after the first response byte the close came.
+ */
+function rawExchange(port, head, { chunks = [], gapMs = 0, waitMs = 5000 } = {}) {
+  return new Promise((resolve) => {
+    const socket = net.connect(port, '127.0.0.1');
+    let text = '';
+    let firstByteAt = null;
+    let closedAt = null;
+    let timer = null;
+    const done = () => {
+      clearTimeout(timer);
+      socket.destroy();
+      resolve({ text, closed: closedAt !== null, closeAfterMs: closedAt === null ? null : closedAt - firstByteAt });
+    };
+    timer = setTimeout(done, waitMs);
+    socket.on('data', (d) => {
+      firstByteAt ??= Date.now();
+      text += d.toString('latin1');
+    });
+    socket.on('error', () => {});
+    socket.on('close', () => {
+      closedAt ??= Date.now();
+      done();
+    });
+    socket.write(head);
+    let i = 0;
+    const next = () => {
+      if (i >= chunks.length || socket.destroyed) return;
+      socket.write(chunks[i++]);
+      setTimeout(next, gapMs);
+    };
+    setTimeout(next, gapMs);
+  });
+}
+
+test('unauthenticated request with an unsent body: answered, then the server closes the socket', { timeout: 30000 }, async (t) => {
+  const { port, upstream } = await setup(t);
+  for (const [method, path, status] of [['POST', '/anything', 503], ['PUT', '/_gate/nope', 404], ['POST', '/_gate/assets/a.txt', 405]]) {
+    const head = `${method} ${path} HTTP/1.1\r\nHost: gate.test\r\nContent-Length: 100000000\r\n\r\nabc`;
+    const r = await rawExchange(port, head, { waitMs: 8000 });
+    assert.match(r.text, new RegExp(`^HTTP/1.1 ${status} `), `${method} ${path}`);
+    assert.match(r.text, /\r\nConnection: close\r\n/i, `${method} ${path} announces close`);
+    assert.ok(r.closed, `${method} ${path}: server closed the socket`);
+    assert.ok(r.closeAfterMs < 4000, `${method} ${path}: closed after ${r.closeAfterMs} ms`);
+  }
+  assert.equal(upstream.hits, 0);
+});
+
+test('a request without a body keeps the connection alive', async (t) => {
+  const { port } = await setup(t);
+  const r = await rawExchange(port, 'GET / HTTP/1.1\r\nHost: gate.test\r\n\r\n', { waitMs: 1500 });
+  assert.match(r.text, /^HTTP\/1.1 503 /);
+  assert.doesNotMatch(r.text, /\r\nConnection: close\r\n/i);
+  assert.equal(r.closed, false, 'still open while idle within keepAliveTimeout');
+});
+
+test('an authenticated slow upload through the proxy is not cut', { timeout: 20000 }, async (t) => {
+  const { port } = await setup(t);
+  const loginBody = new URLSearchParams({ username: 'osman', password: PASSWORD }).toString();
+  const login = await request(port, {
+    method: 'POST',
+    path: '/_gate/login',
+    headers: { 'content-type': 'application/x-www-form-urlencoded', 'content-length': Buffer.byteLength(loginBody) },
+    body: loginBody,
+  });
+  const cookie = login.headers['set-cookie'].find((c) => c.startsWith('gate_session=')).split(';')[0];
+  const chunks = Array.from({ length: 12 }, (_, i) => Buffer.alloc(1000, 65 + i));
+  const head = `POST /upload HTTP/1.1\r\nHost: gate.test\r\nCookie: ${cookie}\r\n`
+    + `Content-Length: ${12 * 1000}\r\nConnection: close\r\n\r\n`;
+  const start = Date.now();
+  const r = await rawExchange(port, head, { chunks, gapMs: 250, waitMs: 15000 });
+  assert.ok(Date.now() - start >= 2500, 'upload really took a while');
+  assert.match(r.text, /^HTTP\/1.1 200 /);
+  assert.match(r.text, /"bytes":12000/);
 });

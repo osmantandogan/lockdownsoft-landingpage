@@ -20,12 +20,18 @@ const SHUTDOWN_GRACE_MS = 8000;
 
 // Server timeouts. Node's default requestTimeout (5 min) counts until the
 // whole request body has arrived, so it would cut long proxied uploads; it
-// is turned off and gate-owned bodies (login, form) get their own short
-// deadline in readBody instead. headersTimeout still drops clients that
-// never finish sending headers (slowloris). Neither applies to response
+// is turned off. Gate-owned bodies (login, form) have their own short read
+// deadline in readBody, and any response the gate serves itself while a
+// declared body is still unread closes the connection (server.js), so an
+// unauthenticated client cannot hold a socket by trickling a body.
+// headersTimeout drops clients that never finish their headers (slowloris).
+// keepAliveTimeout bounds idle keep-alive connections; it is kept above the
+// usual reverse-proxy idle timeout (Traefik: 90 s) so the proxy never reuses
+// a connection the gate has just closed. None of these touch response
 // streams (SSE) or upgraded WebSocket connections.
 const HEADERS_TIMEOUT_MS = 30000;
 const REQUEST_TIMEOUT_MS = 0;
+const KEEP_ALIVE_TIMEOUT_MS = 95000;
 
 const NO_THEME = (dir) => [
   `Tema klasörü bulunamadı: ${dir}`,
@@ -57,6 +63,7 @@ export function createGate(config, { fetchImpl = fetch, now = Date.now, log = co
   });
   server.headersTimeout = HEADERS_TIMEOUT_MS;
   server.requestTimeout = REQUEST_TIMEOUT_MS;
+  server.keepAliveTimeout = KEEP_ALIVE_TIMEOUT_MS;
 
   let closed = false;
   function close() {
