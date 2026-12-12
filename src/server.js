@@ -1,7 +1,7 @@
 import http from 'node:http';
 import { createReadStream } from 'node:fs';
 import { extname } from 'node:path';
-import { render, pickLang, escapeHtml } from './theme.js';
+import { render, pickLang, queryLang, escapeHtml } from './theme.js';
 import { splitUrl, errorMessage, send, track, hostOf } from './http.js';
 
 const GATE_PREFIX = '/_gate/';
@@ -131,15 +131,17 @@ function serveAsset(theme, req, res, rawPath) {
   });
 }
 
-function langCookie(config, req) {
-  const lang = new URLSearchParams(splitUrl(req.url).query).get('lang');
-  if (lang === null) return null;
-  const l = lang.trim().toLowerCase();
-  if (l !== 'tr' && l !== 'en') return null;
+/**
+ * `{'Set-Cookie': ...}` remembering a supported `?lang=` choice, or `{}`
+ * when the request carries none. Used by every page the gate renders itself.
+ */
+export function langHeaders(config, req) {
+  const l = queryLang(req.url);
+  if (l === null) return {};
   let cookie = `gate_lang=${l}; Path=/; Max-Age=${LANG_COOKIE_MAX_AGE}; SameSite=Lax`;
   if (config.cookieDomain) cookie += `; Domain=${config.cookieDomain}`;
   if (config.secureCookies) cookie += '; Secure';
-  return cookie;
+  return { 'Set-Cookie': cookie };
 }
 
 function sendMaintenance(config, deps, req, res) {
@@ -157,8 +159,7 @@ function sendMaintenance(config, deps, req, res) {
     headers['Retry-After'] = String(config.retryAfter);
     headers['X-Robots-Tag'] = 'noindex';
   }
-  const cookie = langCookie(config, req);
-  if (cookie !== null) headers['Set-Cookie'] = cookie;
+  Object.assign(headers, langHeaders(config, req));
   res.writeHead(status, headers);
   res.end(req.method === 'HEAD' ? undefined : body);
   if (isPageView(req)) track(deps.umami, req);

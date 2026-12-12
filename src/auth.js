@@ -5,7 +5,7 @@ import { clientIp } from './clientip.js';
 import { createLimiter } from './ratelimit.js';
 import { render } from './theme.js';
 import { isFormBody, readBody, splitUrl, send, redirect, track } from './http.js';
-import { pageVars, targetFor } from './server.js';
+import { pageVars, targetFor, langHeaders } from './server.js';
 
 const COOKIE_NAME = 'gate_session';
 const BODY_LIMIT = 8 * 1024;
@@ -66,7 +66,9 @@ export function createAuth(config, { theme, limiter, umami, now = Date.now } = {
 
   function renderLogin(req, res, status, loginError, headers = {}) {
     const body = render(theme.login, pageVars(config, theme, req, { login_error: loginError }));
-    send(req, res, status, body, { 'Content-Type': 'text/html; charset=utf-8', ...headers });
+    send(req, res, status, body, {
+      'Content-Type': 'text/html; charset=utf-8', ...langHeaders(config, req), ...headers,
+    });
   }
 
   async function checkCredentials(username, password) {

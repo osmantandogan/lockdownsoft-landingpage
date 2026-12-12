@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync, mkdirSync, symlinkSync } from 'node
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { loadTheme, render, pickLang } from '../src/theme.js';
+import { loadTheme, render, pickLang, normalizeLang } from '../src/theme.js';
 
 const FIXTURE = fileURLToPath(new URL('./fixtures/theme/', import.meta.url));
 
@@ -164,6 +164,21 @@ test('pickLang: unsupported values are ignored', () => {
   assert.equal(pickLang(req({ url: '/?lang=de', cookie: 'gate_lang=en' })), 'en');
   assert.equal(pickLang(req({ url: '/?lang=de', cookie: 'gate_lang=fr', al: 'en' })), 'en');
   assert.equal(pickLang(req({ url: '/?lang=english' })), 'tr');
+});
+
+test('normalizeLang: trimmed, case-insensitive, tr/en only', () => {
+  assert.equal(normalizeLang('en'), 'en');
+  assert.equal(normalizeLang(' EN '), 'en');
+  assert.equal(normalizeLang('Tr'), 'tr');
+  assert.equal(normalizeLang('de'), null);
+  assert.equal(normalizeLang(''), null);
+  assert.equal(normalizeLang(null), null);
+  assert.equal(normalizeLang(undefined), null);
+});
+
+test('pickLang: query and cookie values are matched case-insensitively and trimmed', () => {
+  assert.equal(pickLang(req({ url: '/?lang=%20EN%20', cookie: 'gate_lang=tr' })), 'en');
+  assert.equal(pickLang(req({ cookie: 'gate_lang= En ' })), 'en');
 });
 
 test('pickLang: never throws on odd input', () => {

@@ -4,7 +4,7 @@ import { createLimiter } from './ratelimit.js';
 import { render, pickLang, escapeHtml } from './theme.js';
 import { isFormBody, readBody, splitUrl, send, redirect, track, errorMessage } from './http.js';
 import { checkSubmission, formToken, FORM_LIMIT } from './spam.js';
-import { pageVars } from './server.js';
+import { pageVars, langHeaders } from './server.js';
 
 const BODY_LIMIT = 64 * 1024;
 const USER_AGENT_MAX = 512;
@@ -186,7 +186,9 @@ export function createForm(config, {
       return;
     }
     const html = render(theme.page, pageVars(config, theme, req, { flash, form_ts: formTs() }));
-    send(req, res, status, html, { 'Content-Type': 'text/html; charset=utf-8', ...headers });
+    send(req, res, status, html, {
+      'Content-Type': 'text/html; charset=utf-8', ...langHeaders(config, req), ...headers,
+    });
   }
 
   function deliver(row) {
@@ -289,6 +291,7 @@ export function createForm(config, {
     const html = submissionsPage(store.list({ limit: PAGE_LIMIT }), store.count(), pickLang(req));
     send(req, res, 200, html, {
       ...PRIVATE_HEADERS,
+      ...langHeaders(config, req),
       'Content-Type': 'text/html; charset=utf-8',
       'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'",
     });

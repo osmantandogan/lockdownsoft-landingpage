@@ -265,6 +265,41 @@ test('?lang=en sets the gate_lang cookie and renders English', async (t) => {
   assert.equal(plain.headers['set-cookie'], undefined, 'no cookie without ?lang=');
 });
 
+function langCookieOf(res) {
+  return (res.headers['set-cookie'] ?? []).find((c) => c.startsWith('gate_lang='));
+}
+
+function cookieAttrs(line) {
+  return line.split(';').slice(1).map((s) => s.trim());
+}
+
+test('?lang= on the maintenance page is trimmed and case-insensitive', async (t) => {
+  const { gate } = await setup(t);
+  for (const value of ['EN', '%20En%20', 'en']) {
+    const res = await request(gate.port, { path: `/some/page?lang=${value}` });
+    assert.match(langCookieOf(res) ?? '', /^gate_lang=en;/, `value: ${value}`);
+    assert.ok(res.body.includes('<h1>Under maintenance</h1>'), `value: ${value}`);
+  }
+  const bad = await request(gate.port, { path: '/?lang=de' });
+  assert.equal(langCookieOf(bad), undefined, 'unsupported values set no cookie');
+});
+
+test('gate_lang cookie attributes: Secure by default, Domain with COOKIE_DOMAIN', async (t) => {
+  const { gate } = await setup(t);
+  const attrs = cookieAttrs(langCookieOf(await request(gate.port, { path: '/?lang=en' })));
+  assert.deepEqual(attrs.sort(), ['Max-Age=31536000', 'Path=/', 'SameSite=Lax', 'Secure'].sort());
+
+  const { gate: withDomain } = await setup(t, { COOKIE_DOMAIN: '.example.test' });
+  const domainAttrs = cookieAttrs(langCookieOf(await request(withDomain.port, { path: '/?lang=tr' })));
+  assert.ok(domainAttrs.includes('Domain=.example.test'));
+  assert.ok(domainAttrs.includes('Secure'));
+
+  const { gate: insecure } = await setup(t, { INSECURE_COOKIES: 'true' });
+  const insecureAttrs = cookieAttrs(langCookieOf(await request(insecure.port, { path: '/?lang=tr' })));
+  assert.ok(!insecureAttrs.includes('Secure'));
+  assert.ok(!insecureAttrs.some((a) => a.startsWith('Domain=')));
+});
+
 // ---- proxying ----
 
 test('a session is proxied with X-Forwarded-For and without gate cookies', async (t) => {

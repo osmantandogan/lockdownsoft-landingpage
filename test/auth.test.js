@@ -90,6 +90,25 @@ test('GET /_gate/login renders the login page with no-store', async (t) => {
   assert.ok(!res.body.includes('LOGIN-ERROR'), 'no error on a fresh page');
 });
 
+test('?lang= on the login page sets gate_lang and renders that language, like the maintenance page', async (t) => {
+  const { gate } = await setup(t, { COOKIE_DOMAIN: '.example.test' });
+  for (const value of ['en', 'EN', '%20En%20']) {
+    const res = await request(gate.port, { path: `/_gate/login?lang=${value}` });
+    assert.equal(res.status, 200);
+    assert.ok(res.body.includes('<h1>Log in</h1>'), `value: ${value}`);
+    const cookie = (res.headers['set-cookie'] ?? []).find((c) => c.startsWith('gate_lang='));
+    assert.ok(cookie, `gate_lang cookie set for ${value}`);
+    assert.deepEqual(attrs(cookie).sort(),
+      ['Domain=.example.test', 'Max-Age=31536000', 'Path=/', 'SameSite=Lax', 'Secure'].sort());
+    assert.match(cookie, /^gate_lang=en;/);
+  }
+  const tr = await request(gate.port, { path: '/_gate/login?lang=tr' });
+  assert.ok(tr.body.includes('<h1>Giriş</h1>'));
+  assert.ok((tr.headers['set-cookie'] ?? []).some((c) => c.startsWith('gate_lang=tr;')));
+  const plain = await request(gate.port, { path: '/_gate/login' });
+  assert.equal(plain.headers['set-cookie'], undefined, 'no cookie without ?lang=');
+});
+
 test('GET /_gate/login when already logged in redirects to /', async (t) => {
   const { gate } = await setup(t);
   const { pair } = sessionCookie(await login(gate.port, { username: 'osman', password: PASSWORD }));

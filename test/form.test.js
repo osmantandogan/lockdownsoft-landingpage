@@ -293,6 +293,29 @@ test('submissions with session: escaped table, newest first, links', async (t) =
   assert.match(en.body, /<html lang="en"/);
 });
 
+test('?lang= on the submissions page and on a form error page sets gate_lang like the maintenance page', async (t) => {
+  const ctx = await setup(t);
+  const list = await request(ctx.gate.port, {
+    path: '/_gate/submissions?lang=EN',
+    headers: { Cookie: SESSION_COOKIE, 'Accept-Language': 'tr' },
+  });
+  assert.match(list.body, /<html lang="en"/);
+  assert.ok((list.headers['set-cookie'] ?? []).some((c) => c.startsWith('gate_lang=en;')));
+  const plain = await request(ctx.gate.port, { path: '/_gate/submissions', headers: { Cookie: SESSION_COOKIE } });
+  assert.equal(plain.headers['set-cookie'], undefined);
+
+  const body = new URLSearchParams({ ...valid({ email: 'nope' }), ts: ctx.form.formTs() }).toString();
+  const error = await request(ctx.gate.port, {
+    method: 'POST',
+    path: '/_gate/form?lang=en',
+    headers: { 'content-type': 'application/x-www-form-urlencoded', 'content-length': Buffer.byteLength(body) },
+    body,
+  });
+  assert.equal(error.status, 400);
+  assert.ok(error.body.includes('<h1>Under maintenance</h1>'));
+  assert.ok((error.headers['set-cookie'] ?? []).some((c) => c.startsWith('gate_lang=en;')));
+});
+
 test('submissions page shows the real total and a note when cut; CSV has every row', async (t) => {
   const ctx = await setup(t);
   const base = Date.UTC(2026, 0, 1);

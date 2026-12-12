@@ -94,24 +94,24 @@ function renderSections(template, vars) {
   });
 }
 
-function supported(v) {
+/** `tr` or `en` for a supported value (trimmed, any case), else null. */
+export function normalizeLang(v) {
   const l = typeof v === 'string' ? v.trim().toLowerCase() : '';
   return LANGS.includes(l) ? l : null;
 }
 
-function queryLang(url) {
-  try {
-    return supported(new URL(url ?? '/', 'http://gate.invalid').searchParams.get('lang'));
-  } catch {
-    return null;
-  }
+/** The supported `?lang=` value of a request URL, or null. Never throws. */
+export function queryLang(url) {
+  const raw = typeof url === 'string' ? url : '';
+  const q = raw.indexOf('?');
+  return q === -1 ? null : normalizeLang(new URLSearchParams(raw.slice(q + 1)).get('lang'));
 }
 
 function cookieLang(header) {
   if (typeof header !== 'string') return null;
   for (const part of header.split(';')) {
     const eq = part.indexOf('=');
-    if (eq > 0 && part.slice(0, eq).trim() === 'gate_lang') return supported(part.slice(eq + 1));
+    if (eq > 0 && part.slice(0, eq).trim() === 'gate_lang') return normalizeLang(part.slice(eq + 1));
   }
   return null;
 }
@@ -119,7 +119,7 @@ function cookieLang(header) {
 function headerLang(header) {
   if (typeof header !== 'string') return null;
   for (const part of header.split(',')) {
-    const found = supported(part.split(';')[0].split('-')[0]);
+    const found = normalizeLang(part.split(';')[0].split('-')[0]);
     if (found) return found;
   }
   return null;
