@@ -1,0 +1,15 @@
+{
+  "name": "bakim-kapisi",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Maintenance gate: reverse proxy that shows a maintenance page to visitors and lets team members through",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test \"test/*.test.js\"",
+    "hash-password": "node scripts/hash-password.js"
+  }
+}
