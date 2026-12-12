@@ -4,11 +4,11 @@ import { sign, verify } from './tokens.js';
 import { clientIp } from './clientip.js';
 import { createLimiter } from './ratelimit.js';
 import { render } from './theme.js';
+import { isFormBody, readBody } from './body.js';
 import { pageVars, targetFor } from './server.js';
 
 const COOKIE_NAME = 'gate_session';
 const BODY_LIMIT = 8 * 1024;
-const FORM_TYPE = 'application/x-www-form-urlencoded';
 
 /** Login lockout: 5 failures per IP within 15 minutes. */
 export const LOGIN_LIMIT = Object.freeze({ max: 5, windowMs: 15 * 60 * 1000 });
@@ -27,45 +27,6 @@ function readCookie(header) {
     if (eq > 0 && part.slice(0, eq).trim() === COOKIE_NAME) return part.slice(eq + 1).trim();
   }
   return null;
-}
-
-function isFormBody(req) {
-  const type = req.headers['content-type'];
-  if (typeof type !== 'string') return false;
-  return type.split(';')[0].trim().toLowerCase() === FORM_TYPE;
-}
-
-/**
- * Reads a body of at most `limit` bytes. Resolves with the string, or with
- * `{tooLarge: true}`, or with null when the request failed mid-stream.
- */
-function readBody(req, limit) {
-  const declared = Number(req.headers['content-length']);
-  if (Number.isFinite(declared) && declared > limit) return Promise.resolve({ tooLarge: true });
-  return new Promise((resolve) => {
-    const chunks = [];
-    let size = 0;
-    let done = false;
-    const finish = (value) => {
-      if (done) return;
-      done = true;
-      req.removeListener('data', onData);
-      resolve(value);
-    };
-    function onData(chunk) {
-      size += chunk.length;
-      if (size > limit) {
-        req.pause();
-        finish({ tooLarge: true });
-        return;
-      }
-      chunks.push(chunk);
-    }
-    req.on('data', onData);
-    req.on('end', () => finish(Buffer.concat(chunks).toString('utf8')));
-    req.on('error', () => finish(null));
-    req.on('close', () => finish(null));
-  });
 }
 
 function send(req, res, status, body, headers = {}) {
