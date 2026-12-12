@@ -391,3 +391,13 @@ test('screen-reader sentence has a last-minute form', () => {
     assert.ok(render(theme.page, vars(theme, lang)).includes(`data-last="${last}"`));
   }
 });
+
+test('gate.js switches figure alignment at the same breakpoint as the two-column clock', () => {
+  const js = launchSources()['gate.js'];
+  const css = readFileSync(join(THEME_DIR, 'assets', 'gate.css'), 'utf8');
+  const q = js.match(/matchMedia\('(\(max-width: \d+px\))'\)/);
+  assert.ok(q, 'gate.js has a max-width media query');
+  const block = css.slice(css.indexOf(`@media ${q[1]}`));
+  assert.ok(css.includes(`@media ${q[1]}`), `CSS has @media ${q[1]}`);
+  assert.match(block.slice(0, block.indexOf('\n}')), /\.count__clock\s*\{[^}]*grid-template-columns/);
+});

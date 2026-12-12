@@ -70,14 +70,19 @@
   }
 
   /* Hero figures. The bundled serif has no tabular figures, so the layout
-     comes from the font's own ink metrics (canvas measureText):
-     - hours, minutes, seconds get a box as wide as the ink of their widest
-       possible value; the figures are right-aligned in it by their ink, so
-       the label always follows at the same gap and any slack sits in the
-       gutter before the unit. Nothing moves when they tick.
-     - days, on the left margin, get a box as wide as the current value's ink
-       and the first figure is hung so its ink starts exactly on the margin.
-       This reflows at most once a day. */
+     comes from the font's own ink metrics (canvas measureText; it ignores
+     font-variant-numeric, which is why the CSS sets none for the figures).
+     The gap to the label is the number's CSS margin, so it is measured from
+     the ink edge.
+     - Single row (wide screens): hours, minutes and seconds get a box as
+       wide as the ink of their widest possible value and are right-aligned
+       in it by ink, so labels never move and slack sits in the gutter before
+       the unit. Days, on the left margin, are hung by ink (their box is the
+       current value's ink) and reflow at most once a day.
+     - Two columns (NARROW): every unit is hung by ink from the start of its
+       grid column, so the left ink edges of both columns stay fixed; a label
+       may move a few px when its own number's ink width changes. */
+  var NARROW = window.matchMedia ? window.matchMedia('(max-width: 860px)') : { matches: false };
   var RANGE = { hours: 24, minutes: 60, seconds: 60 };
   var metrics = {};
   var measureCtx = null;
@@ -107,8 +112,10 @@
   }
 
   function setNumber(el, unit, text) {
-    if (el.getAttribute('data-value') === text) return;
-    el.setAttribute('data-value', text);
+    var hang = unit === 'days' || NARROW.matches;
+    var key = (hang ? 'hang|' : 'right|') + text;
+    if (el.getAttribute('data-value') === key) return;
+    el.setAttribute('data-value', key);
     var span = el.firstElementChild;
     if (!span) {
       el.textContent = '';
@@ -119,10 +126,25 @@
     span.textContent = text;
     var family = getComputedStyle(el).fontFamily;
     var k = ink(family, text);
-    var box = unit === 'days' ? k.right - k.left : widest(family, unit);
-    var shift = unit === 'days' ? -k.left : box - k.right;
+    var box = hang ? k.right - k.left : widest(family, unit);
+    var shift = hang ? -k.left : box - k.right;
     el.style.width = box.toFixed(4) + 'em';
     span.style.transform = 'translateX(' + shift.toFixed(4) + 'em)';
+  }
+
+  /* Unit labels change between singular and plural ("hour"/"hours"); each
+     reserves the width of its longer form so the row never moves. */
+  function sizeLabels(scope) {
+    if (!measureCtx) measureCtx = document.createElement('canvas').getContext('2d');
+    var labels = scope.querySelectorAll('.lbl');
+    for (var i = 0; i < labels.length; i++) {
+      var cs = getComputedStyle(labels[i]);
+      measureCtx.font = cs.fontWeight + ' 100px ' + cs.fontFamily;
+      var w = Math.max(
+        measureCtx.measureText(labels[i].getAttribute('data-one')).width,
+        measureCtx.measureText(labels[i].getAttribute('data-many')).width);
+      labels[i].style.minWidth = (w / 100).toFixed(4) + 'em';
+    }
   }
 
   /* Launch moment in the visitor's time zone; the time part (hour, minute,
@@ -250,13 +272,29 @@
       }
     }
 
+    sizeLabels(document);
     tick();
-    // Re-measure the figures once the web font has arrived.
+    // Re-measure once web fonts arrive: labels for any face, figures only
+    // when the hero face (Instrument Serif) is among them.
     if (document.fonts && document.fonts.addEventListener) {
-      document.fonts.addEventListener('loadingdone', function () {
+      document.fonts.addEventListener('loadingdone', function (ev) {
+        sizeLabels(document);
+        var faces = ev.fontfaces || [];
+        var hero = false;
+        for (var f = 0; f < faces.length; f++) {
+          if (faces[f].family.replace(/["']/g, '') === 'Instrument Serif') hero = true;
+        }
+        if (!hero) return;
         metrics = {};
         var nums = document.querySelectorAll('[data-num]');
         for (var i = 0; i < nums.length; i++) nums[i].removeAttribute('data-value');
+        if (timer !== null) clearTimeout(timer);
+        tick();
+      });
+    }
+    // Switch alignment at once when the layout changes between row and grid.
+    if (NARROW.addEventListener) {
+      NARROW.addEventListener('change', function () {
         if (timer !== null) clearTimeout(timer);
         tick();
       });
