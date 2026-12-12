@@ -150,6 +150,32 @@ test('a throwing session check fails closed to the maintenance page', async (t) 
   assert.equal(res.status, 503);
   assert.ok(res.body.includes(PAGE_MARKER));
   assert.equal(upstream.hits, 0);
+  assert.deepEqual(gate.logs, ['gate: session check failed: boom']);
+});
+
+test('only a non-empty string from sessionUser counts as logged in', async (t) => {
+  let make;
+  const { upstream, gate } = await setup(t, {}, { auth: { sessionUser: () => make() } });
+  const makers = [
+    () => Promise.resolve('osman'),
+    () => Promise.reject(new Error('late')),
+    () => '', () => 1, () => true, () => ({}), () => ['osman'],
+  ];
+  for (const m of makers) {
+    make = m;
+    const v = m.toString();
+    const res = await request(gate.port, { path: '/x', headers: { cookie: SESSION_COOKIE } });
+    assert.equal(res.status, 503, `value ${String(v)}`);
+    assert.ok(res.body.includes(PAGE_MARKER));
+    const ws = await new Promise((resolve) => {
+      const sock = new WebSocket(`ws://127.0.0.1:${gate.port}/ws`, { headers: { cookie: SESSION_COOKIE } });
+      sock.onopen = () => { sock.close(); resolve('open'); };
+      sock.onerror = () => resolve('refused');
+    });
+    assert.equal(ws, 'refused', `ws value ${String(v)}`);
+  }
+  assert.equal(upstream.hits, 0);
+  assert.ok(gate.logs.length > 0 && gate.logs.every((l) => l.includes('non-string value')));
 });
 
 test('/_gate/* requests go to the auth and form handlers in turn', async (t) => {
@@ -190,6 +216,7 @@ test('a throwing /_gate handler yields 500, not a proxy or crash', async (t) => 
   const res = await request(gate.port, { path: '/_gate/login', headers: { cookie: SESSION_COOKIE } });
   assert.equal(res.status, 500);
   assert.equal(upstream.hits, 0);
+  assert.deepEqual(gate.logs, ['gate: request handler failed: boom']);
   assert.equal((await request(gate.port, { path: '/_gate/health' })).status, 200);
 });
 
@@ -370,6 +397,10 @@ test('upstream down gives 502 and the gate keeps running', async (t) => {
   });
   assert.equal(refused, 'refused');
   assert.equal((await request(gate.port, { path: '/_gate/health' })).status, 200);
+  assert.equal(gate.logs.length, 2);
+  assert.match(gate.logs[0], /^gate: upstream request failed: .*ECONNREFUSED/);
+  assert.match(gate.logs[1], /^gate: upstream websocket failed: .*ECONNREFUSED/);
+  assert.ok(gate.logs.every((l) => !l.includes('valid-session')), 'no cookie data logged');
 });
 
 test('a 20 MB upload streams through intact', async (t) => {

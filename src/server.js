@@ -1,7 +1,7 @@
 import http from 'node:http';
 import { createReadStream } from 'node:fs';
 import { extname } from 'node:path';
-import { render, pickLang } from './theme.js';
+import { render, pickLang, escapeHtml } from './theme.js';
 
 const GATE_PREFIX = '/_gate/';
 const ASSET_PREFIX = '/_gate/assets/';
@@ -29,8 +29,10 @@ const CONTENT_TYPES = {
   '.otf': 'font/otf',
 };
 
-const ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
-const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ESCAPES[c]);
+/** One-line message of an error, never request data. */
+function errorMessage(err) {
+  return err instanceof Error ? err.message : String(err);
+}
 
 function splitUrl(url) {
   const raw = typeof url === 'string' ? url : '/';
@@ -196,30 +198,43 @@ function sendMaintenance(config, deps, req, res) {
   res.end(req.method === 'HEAD' ? undefined : body);
 }
 
-/** Fail closed: any error in the session check means "not logged in". */
-function sessionUser(deps, req) {
+/**
+ * Fail closed: only a non-empty string is a logged-in user. Errors and any
+ * other value (including a Promise) mean "not logged in".
+ */
+function sessionUser(deps, log, req) {
+  let user;
   try {
-    return deps.auth?.sessionUser?.(req) ?? null;
-  } catch {
+    user = deps.auth?.sessionUser?.(req);
+  } catch (err) {
+    log(`gate: session check failed: ${errorMessage(err)}`);
     return null;
   }
+  if (typeof user === 'string' && user !== '') return user;
+  if (user !== null && user !== undefined && user !== '') {
+    if (typeof user.then === 'function') user.then(null, () => {});
+    log('gate: session check returned a non-string value; treated as logged out');
+  }
+  return null;
 }
 
 /** Target to proxy to under rules 2, 5 and 6, or null. */
-function proxyTarget(config, deps, req, path) {
+function proxyTarget(config, deps, log, req, path) {
   const target = targetFor(config, req);
   if (target === null) return null;
   if (!config.gateEnabled) return target;
   if (isGatePath(path)) return null;
   if (isBypassed(config, path)) return target;
-  return sessionUser(deps, req) ? target : null;
+  return sessionUser(deps, log, req) !== null ? target : null;
 }
 
 /**
  * The gate's HTTP server. `deps = {theme, proxy, auth, form, umami,
- * limiterLogin, limiterForm}`; `auth`, `form` and `umami` are optional.
+ * limiterLogin, limiterForm, log}`; `auth`, `form` and `umami` are optional,
+ * `log` defaults to console.error and only ever receives error messages.
  */
 export function createServer(config, deps) {
+  const log = deps.log ?? console.error;
   async function handle(req, res) {
     const { path } = splitUrl(req.url);
 
@@ -249,7 +264,7 @@ export function createServer(config, deps) {
       return;
     }
 
-    const target = proxyTarget(config, deps, req, path);
+    const target = proxyTarget(config, deps, log, req, path);
     if (target !== null) {
       deps.proxy.web(req, res, target);
       return;
@@ -259,7 +274,8 @@ export function createServer(config, deps) {
   }
 
   const server = http.createServer((req, res) => {
-    handle(req, res).catch(() => {
+    handle(req, res).catch((err) => {
+      log(`gate: request handler failed: ${errorMessage(err)}`);
       if (!res.headersSent) sendText(req, res, 500, 'Internal Server Error\n');
       else res.destroy();
     });
@@ -267,7 +283,7 @@ export function createServer(config, deps) {
 
   server.on('upgrade', (req, socket, head) => {
     socket.on('error', () => {});
-    const target = proxyTarget(config, deps, req, splitUrl(req.url).path);
+    const target = proxyTarget(config, deps, log, req, splitUrl(req.url).path);
     if (target !== null) {
       deps.proxy.ws(req, socket, head, target);
       return;

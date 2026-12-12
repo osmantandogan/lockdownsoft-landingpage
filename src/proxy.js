@@ -18,19 +18,23 @@ function stripGateCookies(req) {
   else req.headers.cookie = kept.map((p) => p.trim()).join('; ');
 }
 
+const message = (err) => (err instanceof Error ? err.message : String(err));
+
 /**
  * Streaming reverse proxy (HTTP and WebSocket). Adds X-Forwarded-* headers,
- * keeps the client's Host header and never buffers bodies.
+ * keeps the client's Host header and never buffers bodies. `log` (default
+ * console.error) receives one line per upstream error, error message only.
  */
-export function createProxy(_config) {
+export function createProxy(_config, { log = console.error } = {}) {
   const proxy = createProxyServer({ xfwd: true, changeOrigin: false });
   // Errors are handled per call; this keeps a stray event from crashing the process.
-  proxy.on('error', () => {});
+  proxy.on('error', (err) => log(`gate: proxy error: ${message(err)}`));
 
   return {
     web(req, res, target) {
       stripGateCookies(req);
-      proxy.web(req, res, { target }, () => {
+      proxy.web(req, res, { target }, (err) => {
+        log(`gate: upstream request failed: ${message(err)}`);
         if (res.headersSent) {
           res.destroy();
           return;
@@ -45,7 +49,8 @@ export function createProxy(_config) {
     },
     ws(req, socket, head, target) {
       stripGateCookies(req);
-      proxy.ws(req, socket, head, { target }, () => {
+      proxy.ws(req, socket, head, { target }, (err) => {
+        log(`gate: upstream websocket failed: ${message(err)}`);
         socket.destroy();
       });
     },

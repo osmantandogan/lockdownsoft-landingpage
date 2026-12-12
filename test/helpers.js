@@ -159,7 +159,8 @@ export async function deadPort() {
 /**
  * Starts a gate on port 0 with the fixture theme. `env` is merged over a
  * base environment (users + secret); `deps` over {theme, proxy, auth}.
- * The default auth stub accepts exactly SESSION_COOKIE.
+ * The default auth stub accepts exactly SESSION_COOKIE. Error lines the
+ * gate and proxy would log are collected in `logs` instead of printed.
  */
 export async function startGate(env = {}, deps = {}) {
   const config = loadConfig({
@@ -172,15 +173,18 @@ export async function startGate(env = {}, deps = {}) {
     sessionUser: (req) => ((req.headers.cookie ?? '').split(/;\s*/).includes(SESSION_COOKIE) ? 'osman' : null),
     handle: async () => false,
   };
+  const logs = [];
+  const log = (line) => logs.push(line);
   const server = createServer(config, {
     theme: loadTheme(FIXTURE_THEME),
-    proxy: createProxy(config),
+    proxy: createProxy(config, { log }),
     auth,
+    log,
     ...deps,
   });
   const close = closable(server);
   const port = await listen(server);
-  return { port, config, server, close, url: `http://127.0.0.1:${port}` };
+  return { port, config, server, close, logs, url: `http://127.0.0.1:${port}` };
 }
 
 /**
