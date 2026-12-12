@@ -1,0 +1,14 @@
+.git
+.gitignore
+.dockerignore
+.superpowers
+.env
+.env.*
+!.env.example
+node_modules
+data
+docs
+test
+Dockerfile
+README.md
+*.log

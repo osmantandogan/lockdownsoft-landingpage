@@ -8,19 +8,29 @@ export function isFormBody(req) {
 }
 
 /**
- * Reads a body of at most `limit` bytes. Resolves with the string, or with
- * `{tooLarge: true}`, or with null when the request failed mid-stream.
+ * Deadline for reading a gate-owned body (login, form). The server itself
+ * has no request timeout so that long proxied uploads are never cut; this
+ * keeps a slow client from holding a small gate request open instead.
  */
-export function readBody(req, limit) {
+export const BODY_TIMEOUT_MS = 15000;
+
+/**
+ * Reads a body of at most `limit` bytes within `timeoutMs`. Resolves with
+ * the string, or with `{tooLarge: true}`, or with null when the request
+ * failed mid-stream or did not finish in time.
+ */
+export function readBody(req, limit, timeoutMs = BODY_TIMEOUT_MS) {
   const declared = Number(req.headers['content-length']);
   if (Number.isFinite(declared) && declared > limit) return Promise.resolve({ tooLarge: true });
   return new Promise((resolve) => {
     const chunks = [];
     let size = 0;
     let done = false;
+    const timer = setTimeout(() => finish(null), timeoutMs);
     const finish = (value) => {
       if (done) return;
       done = true;
+      clearTimeout(timer);
       req.removeListener('data', onData);
       resolve(value);
     };

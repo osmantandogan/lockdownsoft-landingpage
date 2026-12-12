@@ -12,6 +12,8 @@ const BODY_LIMIT = 8 * 1024;
 
 /** Login lockout: 5 failures per IP within 15 minutes. */
 export const LOGIN_LIMIT = Object.freeze({ max: 5, windowMs: 15 * 60 * 1000 });
+/** Upper bound of a lockout, sent as Retry-After with the 429 answer. */
+const LOCKOUT_SECONDS = LOGIN_LIMIT.windowMs / 1000;
 
 /** Raw value of the first `gate_session` cookie, or null. */
 function readCookie(header) {
@@ -31,7 +33,12 @@ function readCookie(header) {
 export function createAuth(config, { theme, limiter, umami, now = Date.now } = {}) {
   const attempts = limiter ?? createLimiter({ ...LOGIN_LIMIT, now });
   const enabled = config.users.size > 0 && typeof config.sessionSecret === 'string';
-  let dummyHash = null;
+  // Hashed up front so an unknown username costs one scrypt run like a known
+  // one, from the very first attempt. Should hashing ever fail, the guard
+  // keeps the rejection handled; such logins then simply fail.
+  const dummyHash = enabled
+    ? hashPassword(randomBytes(16).toString('base64url')).catch(() => null)
+    : Promise.resolve(null);
 
   function cookie(value, maxAgeSeconds) {
     let c = `${COOKIE_NAME}=${value}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAgeSeconds}`;
@@ -57,21 +64,15 @@ export function createAuth(config, { theme, limiter, umami, now = Date.now } = {
     }
   }
 
-  function renderLogin(req, res, status, loginError) {
+  function renderLogin(req, res, status, loginError, headers = {}) {
     const body = render(theme.login, pageVars(config, theme, req, { login_error: loginError }));
-    send(req, res, status, body, { 'Content-Type': 'text/html; charset=utf-8' });
-  }
-
-  /** Same cost as a real check for unknown users: a valid scrypt hash. */
-  function dummy() {
-    dummyHash ??= hashPassword(randomBytes(16).toString('base64url'));
-    return dummyHash;
+    send(req, res, status, body, { 'Content-Type': 'text/html; charset=utf-8', ...headers });
   }
 
   async function checkCredentials(username, password) {
     const hash = config.users.get(username);
     if (typeof hash !== 'string') {
-      await verifyPassword(password, await dummy());
+      await verifyPassword(password, await dummyHash);
       return false;
     }
     return verifyPassword(password, hash);
@@ -96,7 +97,7 @@ export function createAuth(config, { theme, limiter, umami, now = Date.now } = {
     // the limit; a success clears the count, so only failures remain.
     if (!attempts.hit(ip).allowed) {
       track(umami, req, 'login_locked');
-      renderLogin(req, res, 429, 'locked');
+      renderLogin(req, res, 429, 'locked', { 'Retry-After': String(LOCKOUT_SECONDS) });
       return;
     }
     const fields = new URLSearchParams(body);

@@ -189,6 +189,7 @@ test('5 failures lock the IP: correct password then gets 429, until 15 minutes p
   }
   const locked = await login(gate.port, { username: 'osman', password: PASSWORD });
   assert.equal(locked.status, 429);
+  assert.equal(locked.headers['retry-after'], '900', 'Retry-After: the 15-minute window in seconds');
   assert.ok(locked.body.includes('data-error="locked"'));
   assert.equal(locked.headers['set-cookie'], undefined);
 

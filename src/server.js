@@ -2,7 +2,7 @@ import http from 'node:http';
 import { createReadStream } from 'node:fs';
 import { extname } from 'node:path';
 import { render, pickLang, escapeHtml } from './theme.js';
-import { splitUrl, errorMessage, send } from './http.js';
+import { splitUrl, errorMessage, send, track } from './http.js';
 
 const GATE_PREFIX = '/_gate/';
 const ASSET_PREFIX = '/_gate/assets/';
@@ -30,7 +30,8 @@ const CONTENT_TYPES = {
   '.otf': 'font/otf',
 };
 
-function hostOf(req) {
+/** Request host, lower-cased, without port or trailing dot; null when absent. */
+export function hostOf(req) {
   const raw = req.headers?.host;
   if (typeof raw !== 'string') return null;
   let host = raw.trim().toLowerCase();
@@ -176,6 +177,13 @@ function sendMaintenance(config, deps, req, res) {
   if (cookie !== null) headers['Set-Cookie'] = cookie;
   res.writeHead(status, headers);
   res.end(req.method === 'HEAD' ? undefined : body);
+  if (isPageView(req)) track(deps.umami, req);
+}
+
+/** A browser loading the page: GET that accepts HTML (not assets, probes or HEAD). */
+function isPageView(req) {
+  const accept = req.headers.accept;
+  return req.method === 'GET' && typeof accept === 'string' && accept.toLowerCase().includes('text/html');
 }
 
 /**
