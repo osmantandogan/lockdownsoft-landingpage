@@ -2,6 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import http from 'node:http';
+import net from 'node:net';
+import { cpSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { loadConfig } from '../src/config.js';
 import { loadTheme } from '../src/theme.js';
 import { targetFor, pageVars } from '../src/server.js';
@@ -535,4 +539,87 @@ test('SSE: the first event arrives before the upstream ends the response', { tim
   assert.equal(result.type, 'text/event-stream');
   assert.ok(result.first !== null && !result.first.includes('data: two'), 'first chunk arrived alone');
   assert.ok(result.text.includes('data: two'));
+});
+
+// ---- slow readers ----
+
+const IDLE_MS = 300;
+
+/** Raw keep-alive client: send() writes, waitFor(text) resolves once it was received. */
+function rawClient(port) {
+  const socket = net.connect(port, '127.0.0.1');
+  let received = '';
+  let closed = false;
+  const waiters = [];
+  const check = () => {
+    for (const w of [...waiters]) {
+      if (received.includes(w.text) || (closed && w.text === null)) {
+        waiters.splice(waiters.indexOf(w), 1);
+        w.resolve();
+      } else if (closed) {
+        waiters.splice(waiters.indexOf(w), 1);
+        w.reject(new Error(`socket closed before ${JSON.stringify(w.text)} arrived`));
+      }
+    }
+  };
+  socket.setEncoding('utf8');
+  socket.on('data', (d) => { received += d; check(); });
+  socket.on('error', () => {});
+  socket.on('close', () => { closed = true; check(); });
+  return {
+    send: (text) => socket.write(text),
+    waitFor: (text) => new Promise((resolve, reject) => { waiters.push({ text, resolve, reject }); check(); }),
+    get closed() { return closed; },
+    destroy: () => socket.destroy(),
+  };
+}
+
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+test('a client that stops reading a gate-served asset is dropped after the idle timeout', { timeout: 20000 }, async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'gate-theme-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  cpSync(FIXTURE_THEME, dir, { recursive: true });
+  writeFileSync(join(dir, 'assets', 'big.bin'), Buffer.alloc(48 * 1024 * 1024, 1));
+  const { gate } = await setup(t, {}, { theme: loadTheme(dir), idleTimeoutMs: IDLE_MS });
+  const serverClosed = new Promise((resolve) => {
+    gate.server.once('connection', (s) => s.once('close', () => resolve(Date.now())));
+  });
+  const socket = net.connect(gate.port, '127.0.0.1');
+  socket.on('error', () => {});
+  t.after(() => socket.destroy());
+  await new Promise((resolve) => socket.once('connect', resolve));
+  socket.pause();
+  const start = Date.now();
+  socket.write('GET /_gate/assets/big.bin HTTP/1.1\r\nHost: a.test\r\n\r\n');
+  const closedAt = await serverClosed;
+  assert.ok(closedAt - start < 10000, `socket dropped (after ${closedAt - start} ms)`);
+});
+
+test('proxied streams stay open past the idle timeout: session, bypass, and after a gate response on the same socket', { timeout: 20000 }, async (t) => {
+  const { upstream, gate } = await setup(t, { BYPASS_PATHS: '/sse' }, { idleTimeoutMs: IDLE_MS });
+  const session = `Cookie: ${SESSION_COOKIE}\r\n`;
+  // [cookie header, server keepAliveTimeout, send both requests in one write (pipelined)]
+  const runs = [[session, 5000, false], ['', 5000, false], [session, 0, false], [session, 5000, true]];
+  for (const [cookie, keepAlive, pipelined] of runs) {
+    gate.server.keepAliveTimeout = keepAlive;
+    const client = rawClient(gate.port);
+    t.after(() => client.destroy());
+    // A gate-served response first, on the same keep-alive connection.
+    const asset = 'GET /_gate/assets/a.txt HTTP/1.1\r\nHost: a.test\r\n\r\n';
+    const sse = `GET /sse HTTP/1.1\r\nHost: a.test\r\n${cookie}\r\n`;
+    if (pipelined) {
+      client.send(asset + sse);
+    } else {
+      client.send(asset);
+      await client.waitFor('FIXTURE-ASSET');
+      client.send(sse);
+    }
+    await client.waitFor('data: one');
+    await delay(IDLE_MS * 3);
+    assert.equal(client.closed, false, `still open while the upstream is silent (keepAliveTimeout ${keepAlive}, pipelined ${pipelined})`);
+    upstream.endSse();
+    await client.waitFor('data: two');
+  }
+  assert.equal(upstream.requests.filter((r) => r.url === '/sse').length, runs.length);
 });

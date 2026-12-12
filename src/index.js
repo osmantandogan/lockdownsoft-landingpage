@@ -28,7 +28,9 @@ const SHUTDOWN_GRACE_MS = 8000;
 // keepAliveTimeout bounds idle keep-alive connections; it is kept above the
 // usual reverse-proxy idle timeout (Traefik: 90 s) so the proxy never reuses
 // a connection the gate has just closed. None of these touch response
-// streams (SSE) or upgraded WebSocket connections.
+// streams (SSE) or upgraded WebSocket connections. Responses the gate serves
+// itself (pages, assets) additionally get an idle limit in server.js, so a
+// client that stops reading cannot hold the socket; proxied ones do not.
 const HEADERS_TIMEOUT_MS = 30000;
 const REQUEST_TIMEOUT_MS = 0;
 const KEEP_ALIVE_TIMEOUT_MS = 95000;

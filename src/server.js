@@ -210,18 +210,42 @@ function hasUnreadBody(req) {
 }
 
 /**
- * For every response the gate serves itself (not proxied): when the request
- * body has not been fully received by the time the headers go out, answer
- * with `Connection: close` and drop the socket shortly after the response
- * is flushed, so a client cannot hold the connection by trickling a large
- * declared body. Bodyless requests keep keep-alive. Proxied responses are
- * left alone (long uploads, SSE). The socket is ended first and destroyed
- * after a short linger so the client can read the answer before a reset.
+ * Default idle limit for a response the gate serves itself: a client that
+ * stops reading a page or asset is dropped after this long without progress.
  */
-function closeOnUnreadBody(req, res, proxied) {
+export const GATE_RESPONSE_IDLE_MS = 30000;
+
+/**
+ * Bounds how long a gate-served response may sit without socket activity.
+ * Once it has finished, the limit is removed again unless Node's keep-alive
+ * handling has already replaced it with its own idle timeout, so a later
+ * proxied request on the same connection (including one that arrived while
+ * this response was still being written) is never cut.
+ */
+function limitIdle(res, idleMs) {
+  const { socket } = res;
+  res.setTimeout(idleMs, () => res.destroy());
+  res.once('finish', () => {
+    if (socket && !socket.destroyed && socket.timeout === idleMs) socket.setTimeout(0);
+  });
+}
+
+/**
+ * For every response the gate serves itself (not proxied): an idle limit
+ * (see limitIdle), and when the request body has not been fully received by
+ * the time the headers go out, answer with `Connection: close` and drop the
+ * socket shortly after the response is flushed, so a client cannot hold the
+ * connection by trickling a large declared body. Bodyless requests keep
+ * keep-alive. Proxied responses are left alone (long uploads, SSE). The
+ * socket is ended first and destroyed after a short linger so the client
+ * can read the answer before a reset.
+ */
+function guardGateResponse(req, res, proxied, idleMs) {
   const writeHead = res.writeHead;
   res.writeHead = function guardedWriteHead(...args) {
-    if (!proxied.has(res) && hasUnreadBody(req)) {
+    if (proxied.has(res)) return writeHead.apply(this, args);
+    limitIdle(res, idleMs);
+    if (hasUnreadBody(req)) {
       res.setHeader('Connection', 'close');
       res.once('finish', () => {
         const { socket } = req;
@@ -236,11 +260,13 @@ function closeOnUnreadBody(req, res, proxied) {
 
 /**
  * The gate's HTTP server. `deps = {theme, proxy, auth, form, umami,
- * limiterLogin, limiterForm, log}`; `auth`, `form` and `umami` are optional,
- * `log` defaults to console.error and only ever receives error messages.
+ * limiterLogin, limiterForm, log, idleTimeoutMs}`; `auth`, `form` and
+ * `umami` are optional, `log` defaults to console.error and only ever
+ * receives error messages, `idleTimeoutMs` to GATE_RESPONSE_IDLE_MS.
  */
 export function createServer(config, deps) {
   const log = deps.log ?? console.error;
+  const idleMs = deps.idleTimeoutMs ?? GATE_RESPONSE_IDLE_MS;
   // Responses handed to the proxy: their bodies and duration are the app's.
   const proxied = new WeakSet();
   async function handle(req, res) {
@@ -284,7 +310,7 @@ export function createServer(config, deps) {
   }
 
   const server = http.createServer((req, res) => {
-    closeOnUnreadBody(req, res, proxied);
+    guardGateResponse(req, res, proxied, idleMs);
     handle(req, res).catch((err) => {
       log(`gate: request handler failed: ${errorMessage(err)}`);
       if (!res.headersSent) send(req, res, 500, 'Internal Server Error\n');
