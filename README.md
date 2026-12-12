@@ -118,9 +118,10 @@ Sonra `GATE_USERS` ayarına `kullaniciadi:özet` biçiminde yazın. Birden fazla
 kullanıcı virgülle ayrılır:
 
 ```
-GATE_USERS=osman:scrypt.AAA.BBB,ayse:scrypt.CCC.DDD
+GATE_USERS=osman:<özet>,ayse:<özet>
 ```
 
+`<özet>` yerine yukarıdaki komutun çıktısını olduğu gibi yazın.
 Kullanıcı adında yalnızca harf, rakam, nokta, alt çizgi ve tire kullanın.
 Ayarı değiştirdikten sonra uygulamayı yeniden başlatın (Restart/Redeploy).
 
@@ -210,6 +211,9 @@ Port 465 ise şifreli bağlantı kendiliğinden açılır; 587 de kullanılabili
 sayfasında görünür. E-posta gönderilemese de kayıt kaybolmaz.
 
 Kayıtlar 12 ay sonra kendiliğinden silinir (`RETENTION_DAYS`).
+`RETENTION_DAYS` değiştirilirse temaların hazır gizlilik metni hâlâ 12 ay
+dediği için bu metni `TEXT_PRIVACY_NOTE_TR` ve `TEXT_PRIVACY_NOTE_EN` ile
+yeni süreye göre değiştirin.
 
 ---
 
@@ -287,7 +291,7 @@ bekliyor ya da kapalı (SMTP ayarlı değil).
 | `GATE_ENABLED` | `false` olursa kapı herkesi doğrudan yazılıma geçirir (canlıya çıkış). | `true` |
 | `UPSTREAM_URL` | Arkadaki yazılımın iç adresi. Boşsa kapı yalnızca bakım sayfası + form olur. | `http://uygulama:8080` |
 | `GATE_ROUTES` | Birden fazla alan adı için "alan adı=iç adres" listesi; `UPSTREAM_URL` yerine geçer. | `ornek.com=http://web:3000,panel.ornek.com=http://panel:8080` |
-| `GATE_USERS` | Giriş yapabilecek kişiler: `kullanıcı:özet`, virgülle ayrılır (bölüm 3). | `osman:scrypt.AAA.BBB` |
+| `GATE_USERS` | Giriş yapabilecek kişiler: `kullanıcı:özet`, virgülle ayrılır (bölüm 3). | `osman:<özet>` |
 | `SESSION_SECRET` | Oturum çerezini imzalayan gizli metin, en az 32 karakter. Örnek metinler ve tek karakter tekrarı kabul edilmez. Değiştirilirse herkesin oturumu kapanır. | `openssl rand -base64 48` çıktısı |
 | `SESSION_DAYS` | Girişin kaç gün geçerli kalacağı. | `7` |
 | `COOKIE_DOMAIN` | Tek girişin geçerli olacağı üst alan adı (bölüm 5). | `.ornek.com` |

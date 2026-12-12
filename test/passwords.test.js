@@ -1,6 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { hashPassword, verifyPassword } from '../src/passwords.js';
+
+const SCRIPT = fileURLToPath(new URL('../scripts/hash-password.js', import.meta.url));
+// `script` (util-linux) gives the child a terminal as stdin.
+const hasScript = spawnSync('script', ['--version'], { encoding: 'utf8' }).status === 0;
 
 test('hashPassword produces scrypt.<salt>.<key> in base64url', async () => {
   const hash = await hashPassword('secret');
@@ -44,4 +50,25 @@ test('verifyPassword with malformed hash is false and never throws', async () =>
     assert.equal(await verifyPassword('x', bad), false, `hash: ${String(bad)}`);
   }
   assert.equal(await verifyPassword(undefined, good), false);
+});
+
+test('hash-password: on a terminal it prints a TR/EN hint to stderr, then the hash', { skip: !hasScript }, async () => {
+  const run = spawnSync('script', ['-qec', `"${process.execPath}" "${SCRIPT}"`, '/dev/null'], {
+    input: 'gizli şifre\n\u0004', encoding: 'utf8', timeout: 15000,
+  });
+  assert.equal(run.status, 0);
+  const lines = run.stdout.split(/\r?\n/);
+  const hint = lines.filter((l) => l.includes('Ctrl+D'));
+  assert.equal(hint.length, 1, 'one hint line');
+  assert.match(hint[0], /Şifre/);
+  assert.match(hint[0], /password/i);
+  const hash = lines.find((l) => l.startsWith('scrypt.'));
+  assert.ok(await verifyPassword('gizli şifre', hash));
+});
+
+test('hash-password: from a pipe it prints only the hash, no hint', async () => {
+  const run = spawnSync(process.execPath, [SCRIPT], { input: 'gizli şifre', encoding: 'utf8', timeout: 15000 });
+  assert.equal(run.status, 0);
+  assert.equal(run.stderr, '');
+  assert.ok(await verifyPassword('gizli şifre', run.stdout.trim()));
 });

@@ -3,6 +3,11 @@
 // Usage: echo -n 'password' | npm run -s hash-password
 import { hashPassword } from '../src/passwords.js';
 
+if (process.stdin.isTTY) {
+  process.stderr.write('Şifre bekleniyor: yazıp Enter, ardından Ctrl+D ile bitirin (Windows: Ctrl+Z, Enter). '
+    + '/ Waiting for the password: type it, press Enter, then Ctrl+D to finish (Windows: Ctrl+Z, Enter).\n');
+}
+
 let input = '';
 process.stdin.setEncoding('utf8');
 for await (const chunk of process.stdin) input += chunk;
