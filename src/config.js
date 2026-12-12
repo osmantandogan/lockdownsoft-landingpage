@@ -3,6 +3,11 @@ const USER_ENTRY = /^[A-Za-z0-9._-]{1,64}:scrypt\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+
 const ACCENT = /^#[0-9a-fA-F]{3,8}$/;
 const TEXT_OVERRIDE = /^TEXT_([A-Z0-9_]+)_(TR|EN)$/;
 const SCHEMES = ['auto', 'dark', 'light'];
+const SALT_BYTES = 16;
+const KEY_BYTES = 32;
+/** Full ISO 8601 date and time with an explicit `Z` or `±HH:MM` offset; seconds optional. */
+const LAUNCH = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,3})?)?(?:Z|([+-])(\d{2}):(\d{2}))$/;
+const LAUNCH_EXAMPLE = '2027-01-21T10:00:00+03:00';
 
 /** Example values from documentation that must never be used as a real secret. */
 const PLACEHOLDER_SECRETS = new Set(['en-az-32-karakterlik-rastgele-bir-metin-girin']);
@@ -42,15 +47,19 @@ function int(env, name, def, min, max) {
   return n;
 }
 
-function httpUrl(value, name) {
+/**
+ * Parses an http(s) URL. `what` names the setting in errors; the value is
+ * never echoed because a URL may carry credentials.
+ */
+function httpUrl(value, name, what = 'value') {
   let url;
   try {
     url = new URL(value);
   } catch {
-    return fail(name, `contains an invalid URL: ${value}`);
+    return fail(name, `${what} is not a valid URL`);
   }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-    return fail(name, `URL must use http or https: ${value}`);
+    return fail(name, `${what} must be an http or https URL`);
   }
   return url;
 }
@@ -66,7 +75,7 @@ function parseRoutes(env) {
     if (eq <= 0) fail('GATE_ROUTES', 'entries must look like host=url');
     const host = entry.slice(0, eq).trim().toLowerCase();
     if (!/^[a-z0-9.-]+(:\d+)?$/.test(host)) fail('GATE_ROUTES', `has an invalid host: ${host}`);
-    routes.set(host, httpUrl(entry.slice(eq + 1).trim(), 'GATE_ROUTES'));
+    routes.set(host, httpUrl(entry.slice(eq + 1).trim(), 'GATE_ROUTES', `URL for host ${host}`));
   }
   return routes;
 }
@@ -83,7 +92,16 @@ function parseUsers(env) {
       fail('GATE_USERS', `entry ${i + 1} is malformed (expected user:scrypt.<salt>.<key>)`);
     }
     const colon = entry.indexOf(':');
-    users.set(entry.slice(0, colon), entry.slice(colon + 1));
+    const name = entry.slice(0, colon);
+    const hash = entry.slice(colon + 1);
+    const [, salt, key] = hash.split('.');
+    if (Buffer.from(salt, 'base64url').length !== SALT_BYTES || Buffer.from(key, 'base64url').length !== KEY_BYTES) {
+      fail('GATE_USERS', `entry ${i + 1} has a hash of the wrong length; generate it with npm run -s hash-password`);
+    }
+    if (users.has(name)) {
+      fail('GATE_USERS', `entry ${i + 1} repeats the username of entry ${[...users.keys()].indexOf(name) + 1}`);
+    }
+    users.set(name, hash);
   });
   return { users, given: true };
 }
@@ -100,11 +118,40 @@ function parseTextOverrides(env) {
   const out = { tr: {}, en: {} };
   for (const [name, value] of Object.entries(env)) {
     const m = TEXT_OVERRIDE.exec(name);
-    if (m && value !== undefined && value !== null) {
+    if (m && value !== undefined && value !== null && String(value).trim() !== '') {
       out[m[2].toLowerCase()][m[1].toLowerCase()] = String(value);
     }
   }
   return Object.freeze({ tr: Object.freeze(out.tr), en: Object.freeze(out.en) });
+}
+
+/**
+ * LAUNCH_DATE as a `toISOString()` value, or null when unset. Only a full
+ * timestamp with an explicit offset is accepted, so the moment never
+ * depends on the server's time zone.
+ */
+function parseLaunchDate(value) {
+  if (value === null) return null;
+  const m = LAUNCH.exec(value);
+  const invalid = () => fail('LAUNCH_DATE',
+    `must be a full ISO 8601 date and time with Z or an offset (local time plus offset), e.g. ${LAUNCH_EXAMPLE}`);
+  if (m === null) return invalid();
+  const [y, mo, d, h, mi, s = '0', , oh = '0', om = '0'] = m.slice(1);
+  const n = (v) => Number(v);
+  const local = new Date(Date.UTC(n(y), n(mo) - 1, n(d), n(h), n(mi), n(s)));
+  const sameFields = local.getUTCFullYear() === n(y) && local.getUTCMonth() === n(mo) - 1
+    && local.getUTCDate() === n(d) && local.getUTCHours() === n(h) && local.getUTCMinutes() === n(mi)
+    && local.getUTCSeconds() === n(s);
+  if (!sameFields || n(oh) > 23 || n(om) > 59) return invalid();
+  const ms = Date.parse(value);
+  return Number.isNaN(ms) ? invalid() : new Date(ms).toISOString();
+}
+
+/** MAINTENANCE_STATUS: 200 or a 5xx code; default 503 with an upstream, 200 without. */
+function maintenanceStatus(env, hasUpstream) {
+  const status = int(env, 'MAINTENANCE_STATUS', hasUpstream ? 503 : 200, 0, 999);
+  if (status !== 200 && (status < 500 || status > 599)) fail('MAINTENANCE_STATUS', 'must be 200 or between 500 and 599');
+  return status;
 }
 
 /**
@@ -142,8 +189,7 @@ export function loadConfig(env) {
   const defaultScheme = str(env, 'DEFAULT_SCHEME') ?? 'auto';
   if (!SCHEMES.includes(defaultScheme)) fail('DEFAULT_SCHEME', `must be one of ${SCHEMES.join(', ')}`);
 
-  const launchDate = str(env, 'LAUNCH_DATE');
-  if (launchDate !== null && Number.isNaN(Date.parse(launchDate))) fail('LAUNCH_DATE', 'must be an ISO 8601 date');
+  const launchDate = parseLaunchDate(str(env, 'LAUNCH_DATE'));
 
   const smtpHost = str(env, 'SMTP_HOST');
   const smtp = smtpHost === null ? null : Object.freeze({
@@ -179,7 +225,7 @@ export function loadConfig(env) {
     secureCookies: !bool(env, 'INSECURE_COOKIES', false),
     trustProxyHops: int(env, 'TRUST_PROXY_HOPS', 1, 0, 100),
     bypassPaths: Object.freeze(parseBypass(env)),
-    maintenanceStatus: int(env, 'MAINTENANCE_STATUS', hasUpstream ? 503 : 200, 200, 599),
+    maintenanceStatus: maintenanceStatus(env, hasUpstream),
     retryAfter: int(env, 'RETRY_AFTER', 3600, 0, 31536000),
     themeDir: str(env, 'THEME_DIR') ?? './theme',
     dataDir: str(env, 'DATA_DIR') ?? './data',

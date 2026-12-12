@@ -179,8 +179,105 @@ test('LOCATIONS, COOKIE_DOMAIN, LAUNCH_DATE', () => {
   const c = loadConfig({ LOCATIONS: 'A | B|C', COOKIE_DOMAIN: '.ldserp.com', LAUNCH_DATE: '2027-01-01T00:00:00Z' });
   assert.deepEqual(c.locations, ['A', 'B', 'C']);
   assert.equal(c.cookieDomain, '.ldserp.com');
-  assert.equal(c.launchDate, '2027-01-01T00:00:00Z');
+  assert.equal(c.launchDate, '2027-01-01T00:00:00.000Z');
   assert.throws(() => loadConfig({ LAUNCH_DATE: 'soon' }), /LAUNCH_DATE/);
+});
+
+test('LAUNCH_DATE accepts full ISO timestamps with Z or an offset and normalises them', () => {
+  for (const [value, iso] of [
+    ['2027-01-21T10:00:00+03:00', '2027-01-21T07:00:00.000Z'],
+    ['2027-01-21T07:00Z', '2027-01-21T07:00:00.000Z'],
+    ['2027-01-21T10:00+03:00', '2027-01-21T07:00:00.000Z'],
+    ['2027-01-21T02:30:15-05:00', '2027-01-21T07:30:15.000Z'],
+    [' 2027-01-21T07:00:00Z ', '2027-01-21T07:00:00.000Z'],
+  ]) {
+    assert.equal(loadConfig({ LAUNCH_DATE: value }).launchDate, iso, `value: ${value}`);
+  }
+});
+
+test('LAUNCH_DATE rejects date-only, offset-less and non-ISO forms with an example', () => {
+  for (const bad of [
+    '2027-01-21',
+    '2027-01-21T10:00',
+    '2027-01-21T10:00:00',
+    '2027-01-21 10:00:00+03:00',
+    '2027-01-21T10:00:00+0300',
+    '2027-01-21T10:00:00z',
+    '21.01.2027 10:00',
+    'Jan 21 2027 10:00 GMT+0300',
+    '1800514800000',
+    '2027-02-30T10:00Z',
+    '2027-13-01T10:00Z',
+    '2027-01-21T24:00Z',
+    '2027-01-21T10:60Z',
+    '2027-01-21T10:00:00+24:00',
+  ]) {
+    assert.throws(() => loadConfig({ LAUNCH_DATE: bad }), (err) => {
+      assert.match(err.message, /LAUNCH_DATE/);
+      assert.match(err.message, /2027-01-21T10:00:00\+03:00/, 'shows a valid example');
+      return true;
+    }, `value: ${bad}`);
+  }
+});
+
+const b64 = (n) => Buffer.alloc(n, 7).toString('base64url');
+
+test('GATE_USERS rejects hashes whose salt or key decode to the wrong length, naming the entry only', () => {
+  for (const [salt, key] of [[b64(15), b64(32)], [b64(17), b64(32)], [b64(16), b64(31)], [b64(16), b64(33)], ['QUJD', 'REVG']]) {
+    const hash = `scrypt.${salt}.${key}`;
+    const value = `alice:${HASH},bob:${hash}`;
+    assert.throws(() => loadConfig(withUpstream({ GATE_USERS: value })), (err) => {
+      assert.match(err.message, /GATE_USERS/);
+      assert.match(err.message, /entry 2/);
+      assert.ok(!err.message.includes(salt) && !err.message.includes(key), 'hash not echoed');
+      return true;
+    }, `hash: ${hash}`);
+  }
+  assert.equal(loadConfig(withUpstream({ GATE_USERS: `bob:scrypt.${b64(16)}.${b64(32)}` })).users.size, 1);
+});
+
+test('GATE_USERS rejects duplicate usernames, naming the entries', () => {
+  const other = `scrypt.${b64(16)}.${b64(32)}`;
+  assert.throws(() => loadConfig(withUpstream({ GATE_USERS: `alice:${HASH},bob:${HASH},alice:${other}` })), (err) => {
+    assert.match(err.message, /GATE_USERS/);
+    assert.match(err.message, /entry 3/);
+    assert.ok(!err.message.includes(HASH) && !err.message.includes(other), 'hash not echoed');
+    return true;
+  });
+});
+
+test('URL errors name the variable but never echo the URL', () => {
+  const secretUrl = 'http://admin:hunter2@[bad';
+  const cases = [
+    [{ UPSTREAM_URL: secretUrl }, /UPSTREAM_URL/],
+    [{ UPSTREAM_URL: 'ftp://admin:hunter2@app' }, /UPSTREAM_URL/],
+    [{ GATE_ROUTES: `app.test=${secretUrl}` }, /GATE_ROUTES.*app\.test/],
+    [{ GATE_ROUTES: 'app.test=ftp://admin:hunter2@app' }, /GATE_ROUTES.*app\.test/],
+    [{ UMAMI_URL: secretUrl, UMAMI_WEBSITE_ID: 'id' }, /UMAMI_URL/],
+    [{ UMAMI_URL: 'ftp://admin:hunter2@u', UMAMI_WEBSITE_ID: 'id' }, /UMAMI_URL/],
+  ];
+  for (const [env, name] of cases) {
+    assert.throws(() => loadConfig(withUpstream(env)), (err) => {
+      assert.match(err.message, name);
+      assert.ok(!err.message.includes('hunter2'), `no credentials in: ${err.message}`);
+      return true;
+    });
+  }
+});
+
+test('MAINTENANCE_STATUS accepts only 200 or 500-599', () => {
+  for (const ok of ['200', '500', '503', '599']) {
+    assert.equal(loadConfig(withUpstream({ MAINTENANCE_STATUS: ok })).maintenanceStatus, Number(ok));
+  }
+  for (const bad of ['201', '204', '302', '404', '499', '600', '199']) {
+    assert.throws(() => loadConfig(withUpstream({ MAINTENANCE_STATUS: bad })), /MAINTENANCE_STATUS/, `value: ${bad}`);
+  }
+});
+
+test('an empty TEXT_<KEY>_<LANG> value is ignored', () => {
+  const c = loadConfig({ TEXT_TITLE_TR: '', TEXT_BODY_TR: '   ', TEXT_TITLE_EN: 'Soon' });
+  assert.deepEqual({ ...c.textOverrides.tr }, {});
+  assert.deepEqual({ ...c.textOverrides.en }, { title: 'Soon' });
 });
 
 test('optional integrations are null unless fully configured', () => {

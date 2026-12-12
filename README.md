@@ -303,7 +303,7 @@ bekliyor ya da kapalı (SMTP ayarlı değil).
 | `LOCATIONS` | Sayfadaki konumlar, `\|` ile ayrılır. | `İstanbul, Türkiye\|Welwyn Garden City, UK` |
 | `ACCENT_COLOR` | Vurgu rengi (`#` ile başlayan renk kodu). | `#e4572e` |
 | `DEFAULT_SCHEME` | Açılış görünümü: `auto` (ziyaretçinin tercihi), `dark` ya da `light`. | `auto` |
-| `LAUNCH_DATE` | Geri sayım modelinde açılış tarihi ve saati. | `2027-03-01T09:00:00+03:00` |
+| `LAUNCH_DATE` | Geri sayım modelinde açılış tarihi ve saati. Yerel saati, sonuna saat farkıyla birlikte yazın; Türkiye için fark `+03:00`'tür (saniye isteğe bağlı). Yalnızca tarih (`2027-03-01`) ya da farksız saat (`2027-03-01T09:00`) kabul edilmez; servis başlamaz. | `2027-03-01T09:00:00+03:00` |
 | `TEXT_<ANAHTAR>_TR` / `TEXT_<ANAHTAR>_EN` | Temadaki herhangi bir metni değiştirir. Anahtarlar temanın `texts.json` dosyasındadır. | `TEXT_TITLE_TR=Çok yakında` |
 | `RETENTION_DAYS` | Form kayıtlarının kaç gün sonra silineceği. | `365` |
 | `NOTIFY_EMAIL` | Form bildirimlerinin gideceği adres. | `info@lockdownsoft.tech` |

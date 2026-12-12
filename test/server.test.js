@@ -18,6 +18,9 @@ async function setup(t, env = {}, deps = {}) {
   return { upstream, gate };
 }
 
+// Format-valid entry (16-byte salt, 32-byte key); never verified here.
+const USER_ENTRY = `u:scrypt.${'A'.repeat(22)}.${'B'.repeat(43)}`;
+
 function fakeReq(host, url = '/', headers = {}) {
   return { url, headers: host === undefined ? headers : { host, ...headers } };
 }
@@ -25,7 +28,7 @@ function fakeReq(host, url = '/', headers = {}) {
 // ---- targetFor ----
 
 test('targetFor uses the single upstream for any host', () => {
-  const config = loadConfig({ UPSTREAM_URL: 'http://app:8080', GATE_USERS: 'u:scrypt.a.b', SESSION_SECRET: 'server-test-secret-server-test-secret-01' });
+  const config = loadConfig({ UPSTREAM_URL: 'http://app:8080', GATE_USERS: USER_ENTRY, SESSION_SECRET: 'server-test-secret-server-test-secret-01' });
   assert.equal(targetFor(config, fakeReq('whatever.test'))?.href, 'http://app:8080/');
   assert.equal(targetFor(config, fakeReq(undefined))?.href, 'http://app:8080/');
 });
@@ -34,7 +37,7 @@ test('targetFor normalises host case and port and refuses unknown hosts when rou
   const config = loadConfig({
     UPSTREAM_URL: 'http://fallback:1',
     GATE_ROUTES: 'app.test=http://app:8080,api.test=http://api:9000',
-    GATE_USERS: 'u:scrypt.a.b',
+    GATE_USERS: USER_ENTRY,
     SESSION_SECRET: 'server-test-secret-server-test-secret-01',
   });
   assert.equal(targetFor(config, fakeReq('APP.test:8443'))?.href, 'http://app:8080/');
@@ -54,12 +57,12 @@ test('pageVars exposes the full theme contract variable set', () => {
   const theme = loadTheme(FIXTURE_THEME);
   const config = loadConfig({
     UPSTREAM_URL: 'http://app:8080',
-    GATE_USERS: 'u:scrypt.a.b',
+    GATE_USERS: USER_ENTRY,
     SESSION_SECRET: 'server-test-secret-server-test-secret-01',
     LOCATIONS: 'A & B|<C>',
     TEXT_TITLE_EN: 'Overridden',
     ACCENT_COLOR: '#abc',
-    LAUNCH_DATE: '2027-01-01',
+    LAUNCH_DATE: '2027-01-01T09:00+03:00',
     TURNSTILE_SITE_KEY: 'site',
     TURNSTILE_SECRET_KEY: 'secret',
   });
@@ -73,7 +76,7 @@ test('pageVars exposes the full theme contract variable set', () => {
   assert.equal(vars.locations_html, '<span>A &amp; B</span><span>&lt;C&gt;</span>');
   assert.equal(vars.accent_color, '#abc');
   assert.equal(vars.default_scheme, 'auto');
-  assert.equal(vars.launch_date, '2027-01-01');
+  assert.equal(vars.launch_date, '2027-01-01T06:00:00.000Z', 'normalised via toISOString');
   assert.equal(vars.show_login, '1');
   assert.equal(vars.form_ts, 'tok');
   assert.equal(vars.turnstile_site_key, 'site');
@@ -84,7 +87,7 @@ test('pageVars exposes the full theme contract variable set', () => {
 
 test('pageVars defaults: no login link without a target, empty optional values', () => {
   const theme = loadTheme(FIXTURE_THEME);
-  const config = loadConfig({ GATE_USERS: 'u:scrypt.a.b' });
+  const config = loadConfig({ GATE_USERS: USER_ENTRY });
   const vars = pageVars(config, theme, fakeReq('a.test', '/'));
   assert.equal(vars.lang, 'tr');
   assert.equal(vars.t_title, 'Bakımdayız');
