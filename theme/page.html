@@ -46,11 +46,11 @@
       </div>
     </section>
 
-    <section class="contact" id="contact" data-flash="{{flash}}" aria-labelledby="contact-title">
+    <section class="contact" id="gate-form" data-flash="{{flash}}" aria-labelledby="contact-title">
       <div class="contact-body">
         <h2 id="contact-title">{{t_form_title}}</h2>
         <p class="contact-intro">{{t_form_intro}}</p>
-        <form class="contact-form" method="post" action="/_gate/form" novalidate aria-describedby="form-status">
+        <form class="contact-form" method="post" action="/_gate/form" novalidate>
           <div class="row">
             <div class="field-group">
               <label for="f-name">{{t_label_name}}</label>
@@ -85,10 +85,20 @@
         </form>
       </div>
       <div class="sent" data-msg="sent" tabindex="-1">
-        <svg class="sent-mark" viewBox="0 0 48 48" aria-hidden="true" focusable="false"><circle cx="24" cy="24" r="22.5"/><path d="m15 24.5 6.2 6.2L33.5 18"/></svg>
-        <p class="sent-title">{{t_sent_title}}</p>
-        <p class="sent-body">{{t_sent_body}}</p>
-        <a class="again" href="/#contact">{{t_send_another}}</a>
+        <div class="sent-main">
+          <svg class="sent-mark" viewBox="0 0 48 48" aria-hidden="true" focusable="false"><circle cx="24" cy="24" r="22.5"/><path d="m15 24.5 6.2 6.2L33.5 18"/></svg>
+          <p class="sent-title">{{t_sent_title}}</p>
+          <p class="sent-body">{{t_sent_body}}</p>
+        </div>
+        <ol class="sent-steps">
+          <li class="is-done">{{t_sent_step_received}}</li>
+          <li>{{t_sent_step_review}}</li>
+          <li>{{t_sent_step_reply}}</li>
+        </ol>
+        <div class="sent-foot">
+          <p class="sent-direct">{{t_sent_direct}} <a href="mailto:{{contact_email}}">{{contact_email}}</a></p>
+          <a class="again" href="/#gate-form">{{t_send_another}}</a>
+        </div>
       </div>
     </section>
   </main>

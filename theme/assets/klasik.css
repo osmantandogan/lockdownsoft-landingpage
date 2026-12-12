@@ -86,7 +86,8 @@
   --line:   light-dark(rgb(23 24 27 / .16), rgb(236 235 231 / .13));
   --line-strong: light-dark(rgb(23 24 27 / .34), rgb(236 235 231 / .28));
   --grid:   light-dark(rgb(23 24 27 / .045), rgb(236 235 231 / .035));
-  --panel:  light-dark(rgb(246 246 244 / .72), rgb(20 21 24 / .66));
+  /* Nearly opaque: the shapes must not show through as smudges. */
+  --panel:  light-dark(rgb(246 246 244 / .94), rgb(20 21 24 / .92));
   --field:  light-dark(rgb(255 255 255 / .7), rgb(236 235 231 / .045));
   --danger: light-dark(#a4302e, #f2a7a2);
   --accent-default: light-dark(#1f7650, #79c9a2);
@@ -110,7 +111,7 @@
   :root {
     --bg: #0e0f11; --ink: #ecebe7; --muted: #a2a3a8; --quiet: #8b8d93;
     --line: rgb(236 235 231 / .13); --line-strong: rgb(236 235 231 / .28);
-    --grid: rgb(236 235 231 / .035); --panel: rgb(20 21 24 / .66);
+    --grid: rgb(236 235 231 / .035); --panel: rgb(20 21 24 / .92);
     --field: rgb(236 235 231 / .045); --danger: #f2a7a2; --accent-default: #79c9a2;
     --field-border: #6e7076; --field-border-hover: #8b8d93;
     --shadow-near: rgb(0 0 0 / .35); --shadow-far: rgb(0 0 0 / .55);
@@ -476,8 +477,6 @@ textarea:focus {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
-input:focus:not([aria-invalid="true"]),
-textarea:focus:not([aria-invalid="true"]) { border-color: var(--accent); }
 
 /* Honeypot: off-screen, out of the tab order, hidden from assistive tech. */
 .hp {
@@ -554,20 +553,24 @@ textarea:focus:not([aria-invalid="true"]) { border-color: var(--accent); }
 
 /* Form and success view share one grid cell, so the panel keeps its size
    and position when one replaces the other. */
-.contact { display: grid; }
+.contact { display: grid; scroll-margin-top: 1.5rem; }
 .contact-body,
 .sent { grid-area: 1 / 1; min-width: 0; }
 .sent {
   visibility: hidden;
-  align-self: center;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 2rem;
   text-align: left;
 }
 .sent:focus { outline: none; }
 .contact[data-flash="sent"] .contact-body { visibility: hidden; }
 .contact[data-flash="sent"] .sent { visibility: visible; }
 .sent-mark {
-  width: 3rem;
-  height: 3rem;
+  display: block;
+  width: 3.5rem;
+  height: 3.5rem;
   fill: none;
   stroke: var(--accent);
   stroke-width: 1.5;
@@ -583,17 +586,75 @@ textarea:focus:not([aria-invalid="true"]) { border-color: var(--accent); }
 }
 @keyframes draw { from { stroke-dashoffset: 30; } }
 .sent-title {
-  margin-top: 1.25rem;
+  margin-top: 1.75rem;
   font-family: var(--serif);
-  font-size: 2rem;
+  font-size: clamp(2rem, 1.6rem + 1vw, 2.5rem);
   line-height: 1.1;
   letter-spacing: -.01em;
 }
 .sent-body {
-  margin-top: .5rem;
+  margin-top: .75rem;
+  max-width: 22rem;
+  color: var(--muted);
+  font-size: 1rem;
+  line-height: 1.55;
+}
+/* What happens next: a real sequence, so it is drawn as one. */
+.sent-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 1.1rem;
   color: var(--muted);
   font-size: .9375rem;
+  line-height: 1.4;
 }
+.sent-steps li {
+  position: relative;
+  padding-left: 1.75rem;
+}
+.sent-steps li::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: .3em;
+  width: .625rem;
+  height: .625rem;
+  border-radius: 50%;
+  border: 1.5px solid var(--quiet);
+  background: var(--panel);
+}
+.sent-steps li:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  left: calc(.3125rem - .75px);
+  top: calc(.3em + .625rem + 3px);
+  bottom: calc(-1.1rem + .3em - 3px);
+  border-left: 1.5px solid var(--line-strong);
+}
+.sent-steps .is-done { color: var(--ink); }
+.sent-steps .is-done::before { border-color: var(--accent); background: var(--accent); }
+
+/* Anchored to the bottom of the card, where the submit row was. */
+.sent-foot {
+  display: grid;
+  gap: 1rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--line);
+}
+.sent-direct {
+  color: var(--muted);
+  font-size: .875rem;
+  line-height: 1.5;
+}
+.sent-direct a {
+  color: var(--ink);
+  text-decoration: none;
+  border-bottom: 1px solid var(--line-strong);
+  overflow-wrap: anywhere;
+}
+.sent-direct a:hover { border-color: var(--ink); }
 .again,
 .back {
   color: var(--muted);
@@ -603,7 +664,7 @@ textarea:focus:not([aria-invalid="true"]) { border-color: var(--accent); }
   padding: .2rem 0;
   transition: color .2s ease, border-color .2s ease;
 }
-.again { display: inline-block; margin-top: 1.5rem; }
+.again { justify-self: start; }
 .again:hover,
 .back:hover { color: var(--ink); border-color: var(--ink); }
 
@@ -612,6 +673,10 @@ textarea:focus:not([aria-invalid="true"]) { border-color: var(--accent); }
 .stage-login {
   grid-template-columns: minmax(0, 25rem);
   justify-content: center;
+  /* One card, nothing that can change its height: centre it in the space
+     between top bar and footer, nudged slightly above the middle. */
+  align-content: center;
+  padding-bottom: clamp(2rem, 8vh, 6rem);
 }
 .login-panel h1 { font-size: 2.25rem; }
 .login-form .form-foot { justify-content: space-between; margin-top: .5rem; }

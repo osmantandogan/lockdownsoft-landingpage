@@ -172,12 +172,20 @@ test('flash state is rendered and every state has a message', () => {
 test('form status is a persistent, addressable live region', () => {
   const html = page({ flash: 'error_rate' });
   assert.match(html, /<p class="form-status" id="form-status" role="status"/);
-  assert.match(formBlock(html, '/_gate/form'), /aria-describedby="form-status"/);
   // Hiding the empty region would drop it from the accessibility tree,
   // and text inserted into it later would not be announced.
   const css = readFileSync(new URL('../theme/assets/klasik.css', import.meta.url), 'utf8');
   assert.doesNotMatch(css, /\.form-status:empty/);
   assert.doesNotMatch(css, /\.form-status\s*\{[^}]*display:\s*none/);
+});
+
+test('form panel carries the gate-form anchor used by the no-JS redirect', () => {
+  const html = page({ flash: 'sent' });
+  const panel = html.match(/<section\b[^>]*\bid="gate-form"[^>]*>[\s\S]*?<\/section>/);
+  assert.ok(panel, 'no element with id="gate-form"');
+  assert.ok(formBlock(panel[0], '/_gate/form'), 'form is not inside #gate-form');
+  assert.match(panel[0], /data-msg="sent"/);
+  assert.equal((html.match(/\bid="gate-form"/g) ?? []).length, 1);
 });
 
 test('language switch links to the other language', () => {
