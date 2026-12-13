@@ -32,6 +32,9 @@ Depoda birden fazla dal vardır:
 - **`model/klasik`:** Bugünkü sayfanın elden geçirilmiş hali. Koyu ve açık görünümü var.
 - **`model/geri-sayim`:** Açılış tarihine geri sayan model (`LAUNCH_DATE` ile).
 
+Model dalları çekirdekten `git merge main` ile güncellenir; bu, çekirdekteki
+değişiklikler `main` dalına birleştirildikten sonra yapılır (bölüm 12).
+
 Coolify'da yayınlanacak olan her zaman bir **`model/...`** dalıdır.
 Temanın `assets/` dosyaları küçük tutulmalıdır: kapı, okumayı 30 saniye
 durduran bağlantıyı keser ve çok yavaş bir bağlantıda büyük bir dosya bu
