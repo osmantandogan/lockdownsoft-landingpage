@@ -103,6 +103,13 @@ test('hash-password: backspace removes the last character on a terminal', termin
   assert.ok(await verifyPassword('gizli şifre', hash));
 });
 
+test('hash-password: terminal escape sequences (arrow keys etc.) are ignored', terminal, async () => {
+  const { status, output } = await runOnTerminal('gizli \u001b[A\u001b[D\u001b[1;5Cşifre\u001bOB\u001b[3~\r');
+  assert.equal(status, 0);
+  const hash = output.split(/\r?\n/).find((l) => l.startsWith('scrypt.'));
+  assert.ok(await verifyPassword('gizli şifre', hash));
+});
+
 test('hash-password: Ctrl-C on a terminal cancels without a hash', terminal, async () => {
   const { status, output } = await runOnTerminal('gizli\u0003');
   assert.equal(status, 130);

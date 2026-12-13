@@ -14,6 +14,9 @@ function readHidden(stdin) {
   process.stderr.write(HINT);
   return new Promise((resolve) => {
     const chars = [];
+    // Escape sequences (arrow keys, Delete, ...) are skipped entirely:
+    // ESC [ params final, ESC O x, or ESC x.
+    let escape = null;
     const done = (value) => {
       stdin.removeListener('data', onData);
       stdin.setRawMode(false);
@@ -23,6 +26,22 @@ function readHidden(stdin) {
     };
     function onData(text) {
       for (const ch of text) {
+        if (escape === 'start') {
+          escape = ch === '[' ? 'csi' : ch === 'O' ? 'ss3' : null;
+          continue;
+        }
+        if (escape === 'csi') {
+          if (ch >= '@' && ch <= '~') escape = null;
+          continue;
+        }
+        if (escape === 'ss3') {
+          escape = null;
+          continue;
+        }
+        if (ch === '\u001b') {
+          escape = 'start';
+          continue;
+        }
         if (ch === '\r' || ch === '\n' || ch === '\u0004') return done(chars.join(''));
         if (ch === '\u0003') return done(null);
         if (ch === '\u007f' || ch === '\b') chars.pop();
