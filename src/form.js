@@ -10,7 +10,6 @@ import { pageVars, langHeaders } from './server.js';
 
 const BODY_LIMIT = 64 * 1024;
 const USER_AGENT_MAX = 512;
-const PAGE_LIMIT = 500;
 const CSV_COLUMNS = ['id', 'created_at', 'project', 'name', 'email', 'message', 'lang', 'ip', 'mail_status'];
 const FORMULA_START = /^[=+\-@\t]/;
 
@@ -289,7 +288,7 @@ export function createForm(config, {
       });
       return;
     }
-    const html = submissionsPage(store.list({ limit: PAGE_LIMIT }), store.count(), pickLang(req));
+    const html = submissionsPage(store.list(), store.count(), pickLang(req));
     send(req, res, 200, html, {
       ...PRIVATE_HEADERS,
       ...langHeaders(config, req),

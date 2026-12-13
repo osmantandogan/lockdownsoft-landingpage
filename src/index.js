@@ -61,7 +61,7 @@ export function createGate(config, { fetchImpl = fetch, now = Date.now, log = co
     theme, store, mailer: createMailer(config), limiter: limiterForm, auth, umami, fetchImpl, now, log,
   });
   const server = createServer(config, {
-    theme, proxy: createProxy(config, { log }), auth, form, umami, limiterLogin, limiterForm, log,
+    theme, proxy: createProxy(config, { log }), auth, form, umami, log,
   });
   server.headersTimeout = HEADERS_TIMEOUT_MS;
   server.requestTimeout = REQUEST_TIMEOUT_MS;

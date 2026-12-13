@@ -3,6 +3,8 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 const FILE_NAME = 'submissions.sqlite';
+/** Rows returned by list() by default; the submissions page shows this many. */
+export const LIST_LIMIT = 500;
 const COLUMNS = ['project', 'name', 'email', 'message', 'ip', 'user_agent', 'lang', 'created_at', 'mail_status'];
 
 /**
@@ -44,7 +46,7 @@ export function openStore(dataDir) {
       return Number(insertStmt.run(...values).lastInsertRowid);
     },
     /** Newest first. `limit: Infinity` returns every row. */
-    list({ limit = 500 } = {}) {
+    list({ limit = LIST_LIMIT } = {}) {
       const rows = limit === Infinity ? listAllStmt.all() : listStmt.all(limit);
       return rows.map((r) => ({ ...r }));
     },

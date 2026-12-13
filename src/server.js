@@ -198,7 +198,11 @@ function sessionUser(deps, log, req) {
   return null;
 }
 
-/** Target to proxy to under rules 2, 5 and 6, or null. */
+/**
+ * Upstream to proxy this request to, or null for the maintenance page:
+ * everything goes through when the gate is disabled; `/_gate/*` never does;
+ * bypass paths go through without a session; anything else needs a session.
+ */
 function proxyTarget(config, deps, log, req, path) {
   const target = targetFor(config, req);
   if (target === null) return null;
@@ -299,9 +303,8 @@ function guardGateResponse(req, res, proxied, idleMs, timers) {
 }
 
 /**
- * The gate's HTTP server. `deps = {theme, proxy, auth, form, umami,
- * limiterLogin, limiterForm, log, idleTimeoutMs, timers}`; `auth`, `form`
- * and `umami` are optional, `log` defaults to console.error and only ever
+ * The gate's HTTP server. `deps = {theme, proxy, auth, form, umami, log,
+ * idleTimeoutMs, timers}`; `auth`, `form` and `umami` are optional, `log` defaults to console.error and only ever
  * receives error messages, `idleTimeoutMs` to GATE_RESPONSE_IDLE_MS,
  * `timers` to the global {setInterval, clearInterval} (tests count them).
  */
