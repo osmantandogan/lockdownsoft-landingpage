@@ -97,7 +97,7 @@ window.addEventListener('load',function(){if(d.getAttribute('data-state')==='pen
           <input id="f-website" name="website" type="text" tabindex="-1" autocomplete="off" value="">
         </div>
         <input type="hidden" name="ts" value="{{form_ts}}">
-        {{#turnstile_site_key}}<div class="cf-turnstile" data-sitekey="{{turnstile_site_key}}" data-language="{{lang}}" data-size="flexible"></div>{{/turnstile_site_key}}
+        {{#turnstile_site_key}}<div class="cf-turnstile" data-sitekey="{{turnstile_site_key}}" data-language="{{lang}}" data-size="flexible"></div><noscript><p class="form__privacy">{{t_needs_js}} <a href="mailto:{{contact_email}}">{{contact_email}}</a></p></noscript>{{/turnstile_site_key}}
         <div class="form__foot">
           <button class="btn" type="submit">{{t_send}}</button>
           <div class="status" role="status" aria-live="polite" data-status data-flash="{{flash}}">{{#flash}}<p data-for="sent">{{t_sent}}</p><p data-for="error_invalid">{{t_error_invalid}}</p><p data-for="error_rate">{{t_error_rate}}</p><p data-for="error_verify">{{t_error_verify}}</p>{{/flash}}</div>

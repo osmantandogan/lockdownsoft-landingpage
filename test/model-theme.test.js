@@ -401,3 +401,19 @@ test('gate.js switches figure alignment at the same breakpoint as the two-column
   assert.ok(css.includes(`@media ${q[1]}`), `CSS has @media ${q[1]}`);
   assert.match(block.slice(0, block.indexOf('\n}')), /\.count__clock\s*\{[^}]*grid-template-columns/);
 });
+
+test('no-JS note with the contact e-mail appears only when Turnstile is configured', () => {
+  const theme = load();
+  for (const lang of ['tr', 'en']) {
+    const note = theme.texts[lang].needs_js;
+    assert.ok(note, `${lang}.needs_js`);
+    const on = formHtml(render(theme.page, vars(theme, lang)), '/_gate/form');
+    const ns = on.match(/<noscript>([\s\S]*?)<\/noscript>/);
+    assert.ok(ns, `${lang}: noscript inside the form`);
+    assert.ok(ns[1].includes(note));
+    assert.match(ns[1], /<a href="mailto:info@lockdownsoft\.tech">info@lockdownsoft\.tech<\/a>/);
+    const off = render(theme.page, vars(theme, lang, { turnstile_site_key: '' }));
+    assert.doesNotMatch(off, /<noscript>/);
+    assert.ok(!off.includes(note));
+  }
+});
