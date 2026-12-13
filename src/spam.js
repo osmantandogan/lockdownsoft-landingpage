@@ -9,9 +9,12 @@ const MAX_AGE_MS = 24 * 3600 * 1000;
 const TURNSTILE_TIMEOUT_MS = 10000;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+/** Purpose marker of form timestamp tokens; session cookies carry another. */
+const FORM_PURPOSE = 'form';
+
 /** Signed form timestamp token for time `t` (ms). */
 export function formToken(t, secret) {
-  return sign({ ft: t }, secret);
+  return sign({ p: FORM_PURPOSE, ft: t }, secret);
 }
 
 function chars(s) {
@@ -29,7 +32,8 @@ function isValid({ name, email, message }) {
 function timingOk(ts, secret, now) {
   if (typeof secret !== 'string' || secret === '') return false;
   const payload = verify(ts, secret);
-  if (payload === null || typeof payload.ft !== 'number' || !Number.isFinite(payload.ft)) return false;
+  if (payload === null || payload.p !== FORM_PURPOSE) return false;
+  if (typeof payload.ft !== 'number' || !Number.isFinite(payload.ft)) return false;
   const age = now - payload.ft;
   return age >= MIN_AGE_MS && age <= MAX_AGE_MS;
 }

@@ -8,6 +8,8 @@ import { isFormBody, readBody, splitUrl, send, redirect, track, PAGE_HEADERS } f
 import { pageVars, targetFor, langHeaders } from './server.js';
 
 const COOKIE_NAME = 'gate_session';
+/** Purpose marker of session tokens; form timestamp tokens carry another (same key). */
+const SESSION_PURPOSE = 'session';
 const BODY_LIMIT = 8 * 1024;
 
 /** Login lockout: 5 failures per IP within 15 minutes. */
@@ -59,7 +61,8 @@ export function createAuth(config, {
       if (token === null || token === '') return null;
       const payload = verify(token, config.sessionSecret);
       if (payload === null) return null;
-      const { u, exp } = payload;
+      const { p, u, exp } = payload;
+      if (p !== SESSION_PURPOSE) return null;
       if (typeof u !== 'string' || !config.users.has(u)) return null;
       if (typeof exp !== 'number' || !Number.isFinite(exp) || exp <= now()) return null;
       return u;
@@ -116,7 +119,7 @@ export function createAuth(config, {
     }
     attempts.reset(ip);
     track(umami, req, 'login_ok');
-    const token = sign({ u: username, exp: now() + config.sessionMs }, config.sessionSecret);
+    const token = sign({ p: SESSION_PURPOSE, u: username, exp: now() + config.sessionMs }, config.sessionSecret);
     const location = targetFor(config, req) !== null ? '/' : '/_gate/submissions';
     redirect(res, location, { 'Set-Cookie': cookie(token, Math.floor(config.sessionMs / 1000)) });
   }
