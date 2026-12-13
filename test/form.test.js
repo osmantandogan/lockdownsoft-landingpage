@@ -448,3 +448,15 @@ test('mailer: no SMTP configured -> send is a resolving no-op', async () => {
   const mailer = createMailer(loadConfig({}));
   assert.equal(await mailer.send({ id: 1, name: 'a', email: 'b@c.de', message: 'm' }), undefined);
 });
+
+test('form error page, submissions and CSV carry X-Frame-Options and nosniff', async (t) => {
+  const ctx = await setup(t);
+  const error = await post(ctx, valid({ email: 'nope' }));
+  assert.equal(error.status, 400);
+  const list = await request(ctx.gate.port, { path: '/_gate/submissions', headers: { Cookie: SESSION_COOKIE } });
+  const csv = await request(ctx.gate.port, { path: '/_gate/submissions.csv', headers: { Cookie: SESSION_COOKIE } });
+  for (const [what, res] of [['error page', error], ['submissions', list], ['csv', csv]]) {
+    assert.equal(res.headers['x-frame-options'], 'DENY', what);
+    assert.equal(res.headers['x-content-type-options'], 'nosniff', what);
+  }
+});

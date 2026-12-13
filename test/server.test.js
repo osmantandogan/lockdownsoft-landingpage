@@ -857,3 +857,22 @@ test('TRUST_PROXY_HOPS = 0: client-supplied Proto/Host/Port are replaced by the 
   assert.deepEqual(pickFwd(upstream.requests.find((r) => !r.upgrade).headers), expected);
   assert.deepEqual(pickFwd(upstream.requests.find((r) => r.upgrade).headers), expected);
 });
+
+// ---- security headers ----
+
+function assertPageHeaders(res, what) {
+  assert.equal(res.headers['x-frame-options'], 'DENY', what);
+  assert.equal(res.headers['x-content-type-options'], 'nosniff', what);
+}
+
+test('gate pages and assets carry X-Frame-Options / nosniff; proxied responses never do', async (t) => {
+  const { gate } = await setup(t);
+  assertPageHeaders(await request(gate.port, { path: '/' }), 'maintenance page');
+  assertPageHeaders(await request(gate.port, { method: 'HEAD', path: '/' }), 'maintenance page HEAD');
+  const asset = await request(gate.port, { path: '/_gate/assets/a.txt' });
+  assert.equal(asset.headers['x-content-type-options'], 'nosniff', 'asset');
+  const proxied = await request(gate.port, { path: '/x', headers: { cookie: SESSION_COOKIE } });
+  assert.equal(proxied.body, 'UPSTREAM GET /x');
+  assert.equal(proxied.headers['x-frame-options'], undefined);
+  assert.equal(proxied.headers['x-content-type-options'], undefined);
+});

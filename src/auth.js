@@ -4,7 +4,7 @@ import { sign, verify } from './tokens.js';
 import { clientIp } from './clientip.js';
 import { createLimiter } from './ratelimit.js';
 import { render } from './theme.js';
-import { isFormBody, readBody, splitUrl, send, redirect, track } from './http.js';
+import { isFormBody, readBody, splitUrl, send, redirect, track, PAGE_HEADERS } from './http.js';
 import { pageVars, targetFor, langHeaders } from './server.js';
 
 const COOKIE_NAME = 'gate_session';
@@ -71,7 +71,7 @@ export function createAuth(config, {
   function renderLogin(req, res, status, loginError, headers = {}) {
     const body = render(theme.login, pageVars(config, theme, req, { login_error: loginError }));
     send(req, res, status, body, {
-      'Content-Type': 'text/html; charset=utf-8', ...langHeaders(config, req), ...headers,
+      ...PAGE_HEADERS, 'Content-Type': 'text/html; charset=utf-8', ...langHeaders(config, req), ...headers,
     });
   }
 

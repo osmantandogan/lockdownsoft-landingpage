@@ -2,7 +2,7 @@ import http from 'node:http';
 import { createReadStream } from 'node:fs';
 import { extname } from 'node:path';
 import { render, pickLang, queryLang, escapeHtml } from './theme.js';
-import { splitUrl, errorMessage, send, track, hostOf } from './http.js';
+import { splitUrl, errorMessage, send, track, hostOf, PAGE_HEADERS } from './http.js';
 
 const GATE_PREFIX = '/_gate/';
 const ASSET_PREFIX = '/_gate/assets/';
@@ -159,6 +159,7 @@ function sendMaintenance(config, deps, req, res) {
   const body = render(deps.theme.page, pageVars(config, deps.theme, req, extra));
   const status = config.maintenanceStatus;
   const headers = {
+    ...PAGE_HEADERS,
     'Content-Type': 'text/html; charset=utf-8',
     'Cache-Control': 'no-store',
     'Content-Length': Buffer.byteLength(body),

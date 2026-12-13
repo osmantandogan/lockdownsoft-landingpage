@@ -1,5 +1,11 @@
 const FORM_TYPE = 'application/x-www-form-urlencoded';
 
+/** Headers for every HTML page the gate renders itself; never for proxied responses. */
+export const PAGE_HEADERS = Object.freeze({
+  'X-Frame-Options': 'DENY',
+  'X-Content-Type-Options': 'nosniff',
+});
+
 /** True when the request declares an `application/x-www-form-urlencoded` body. */
 export function isFormBody(req) {
   const type = req.headers['content-type'];

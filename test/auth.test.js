@@ -418,3 +418,14 @@ test('login without enough X-Forwarded-For entries warns once through the inject
   assert.equal(logs.length, 1);
   assert.match(logs[0], /TRUST_PROXY_HOPS/);
 });
+
+test('login page answers carry X-Frame-Options and nosniff', async (t) => {
+  const { gate } = await setup(t);
+  for (const res of [
+    await request(gate.port, { path: '/_gate/login' }),
+    await login(gate.port, { username: 'osman', password: 'wrong' }),
+  ]) {
+    assert.equal(res.headers['x-frame-options'], 'DENY', String(res.status));
+    assert.equal(res.headers['x-content-type-options'], 'nosniff', String(res.status));
+  }
+});

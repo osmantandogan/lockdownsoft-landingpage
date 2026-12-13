@@ -2,7 +2,9 @@ import { randomBytes } from 'node:crypto';
 import { clientIp } from './clientip.js';
 import { createLimiter } from './ratelimit.js';
 import { render, pickLang, escapeHtml } from './theme.js';
-import { isFormBody, readBody, splitUrl, send, redirect, track, errorMessage } from './http.js';
+import {
+  isFormBody, readBody, splitUrl, send, redirect, track, errorMessage, PAGE_HEADERS,
+} from './http.js';
 import { checkSubmission, formToken, FORM_LIMIT } from './spam.js';
 import { pageVars, langHeaders } from './server.js';
 
@@ -146,9 +148,8 @@ ${rows.length < total ? `<p class="note">${escapeHtml(L.cut(rows.length))}</p>\n
 }
 
 const PRIVATE_HEADERS = {
+  ...PAGE_HEADERS,
   'Cache-Control': 'no-store',
-  'X-Content-Type-Options': 'nosniff',
-  'X-Frame-Options': 'DENY',
   'X-Robots-Tag': 'noindex',
   'Referrer-Policy': 'no-referrer',
 };
@@ -187,7 +188,7 @@ export function createForm(config, {
     }
     const html = render(theme.page, pageVars(config, theme, req, { flash, form_ts: formTs() }));
     send(req, res, status, html, {
-      'Content-Type': 'text/html; charset=utf-8', ...langHeaders(config, req), ...headers,
+      ...PAGE_HEADERS, 'Content-Type': 'text/html; charset=utf-8', ...langHeaders(config, req), ...headers,
     });
   }
 
