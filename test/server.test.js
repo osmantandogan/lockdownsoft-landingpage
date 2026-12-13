@@ -432,11 +432,28 @@ test('bypass paths are proxied without a session; traversal and near-misses are 
     '/api/webhooks',
     '/exact/more',
     '/api/webhooks/%zz',
+    '/api/webhooks/..;/admin',
+    '/api/webhooks/a;b',
+    '/api/webhooks/%3b',
+    '/api/webhooks/%252e%252e/admin',
+    '/api/webhooks/%25',
+    '/api/webhooks/a\\b',
+    '/api/webhooks/%5cadmin',
   ]) {
     const res = await request(gate.port, { path });
     assert.equal(res.status, 503, path);
   }
   assert.equal(upstream.hits, 2);
+});
+
+test('paths refused for bypass still go through the normal session check', async (t) => {
+  const { upstream, gate } = await setup(t, { BYPASS_PATHS: '/hooks/*' });
+  for (const path of ['/hooks/..;/admin', '/hooks/%252e%252e/admin', '/hooks/a\\b']) {
+    assert.equal((await request(gate.port, { path })).status, 503, `${path} without a session`);
+    const res = await request(gate.port, { path, headers: { cookie: SESSION_COOKIE } });
+    assert.equal(res.status, 200, `${path} with a session`);
+  }
+  assert.equal(upstream.hits, 3);
 });
 
 test('GATE_ROUTES: known host proxied with session, unknown host never', async (t) => {

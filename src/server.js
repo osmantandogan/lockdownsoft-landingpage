@@ -71,15 +71,23 @@ export function pageVars(config, theme, req, extra = {}) {
   }, extra);
 }
 
-/** Decoded pathname for bypass matching, or null when it must never bypass. */
+/**
+ * Decoded pathname for bypass matching, or null when it must never bypass:
+ * a `;` anywhere (path parameters such as `..;/`), a `%` left after one
+ * decoding (double encoding), a backslash, NUL or a `.`/`..` segment. Such
+ * requests fall through to the normal session check.
+ */
 function bypassPath(rawPath) {
+  if (rawPath.includes(';')) return null;
   let path;
   try {
     path = decodeURIComponent(rawPath);
   } catch {
     return null;
   }
-  if (!path.startsWith('/') || path.includes('\0') || path.includes('\\')) return null;
+  if (!path.startsWith('/') || path.includes('\0') || path.includes('\\') || path.includes('%') || path.includes(';')) {
+    return null;
+  }
   if (path.split('/').some((seg) => seg === '..' || seg === '.')) return null;
   return path;
 }
