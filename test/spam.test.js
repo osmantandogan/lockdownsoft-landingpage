@@ -85,6 +85,9 @@ test('timing: too fast, forged, too old, future, missing', async () => {
     formToken(NOW - 1000, SECRET),
     formToken(NOW - 10000, 'another-secret-another-secret-another-'),
     sign({ u: 'osman', exp: NOW + 10000 }, SECRET),
+    // Right timestamp, but no purpose or the session cookie's purpose.
+    sign({ ft: NOW - 10000 }, SECRET),
+    sign({ p: 'session', ft: NOW - 10000 }, SECRET),
     formToken(NOW - 25 * 3600000, SECRET),
     formToken(NOW + 60000, SECRET),
     '',

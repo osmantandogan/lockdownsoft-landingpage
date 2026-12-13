@@ -36,6 +36,8 @@ async function setup(t) {
     THEME_DIR: FIXTURE_THEME,
     DATA_DIR: dir,
     INSECURE_COOKIES: 'true',
+    // Reached directly in the test, no proxy in front.
+    TRUST_PROXY_HOPS: '0',
     UMAMI_URL: 'https://umami.example.com',
     UMAMI_WEBSITE_ID: 'site-e2e',
   });

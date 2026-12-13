@@ -432,11 +432,28 @@ test('bypass paths are proxied without a session; traversal and near-misses are 
     '/api/webhooks',
     '/exact/more',
     '/api/webhooks/%zz',
+    '/api/webhooks/..;/admin',
+    '/api/webhooks/a;b',
+    '/api/webhooks/%3b',
+    '/api/webhooks/%252e%252e/admin',
+    '/api/webhooks/%25',
+    '/api/webhooks/a\\b',
+    '/api/webhooks/%5cadmin',
   ]) {
     const res = await request(gate.port, { path });
     assert.equal(res.status, 503, path);
   }
   assert.equal(upstream.hits, 2);
+});
+
+test('paths refused for bypass still go through the normal session check', async (t) => {
+  const { upstream, gate } = await setup(t, { BYPASS_PATHS: '/hooks/*' });
+  for (const path of ['/hooks/..;/admin', '/hooks/%252e%252e/admin', '/hooks/a\\b']) {
+    assert.equal((await request(gate.port, { path })).status, 503, `${path} without a session`);
+    const res = await request(gate.port, { path, headers: { cookie: SESSION_COOKIE } });
+    assert.equal(res.status, 200, `${path} with a session`);
+  }
+  assert.equal(upstream.hits, 3);
 });
 
 test('GATE_ROUTES: known host proxied with session, unknown host never', async (t) => {
@@ -787,4 +804,93 @@ test('a gate response that was queued still gets the idle limit once it owns the
     + 'GET /_gate/assets/big.bin HTTP/1.1\r\nHost: a.test\r\n\r\n');
   await serverClosed;
   assert.ok(await eventually(() => timers.live.size === 0), `${timers.live.size} interval(s) still live`);
+});
+
+// ---- forwarded headers ----
+
+const FWD = ['x-forwarded-for', 'x-forwarded-proto', 'x-forwarded-host', 'x-forwarded-port'];
+const pickFwd = (headers) => Object.fromEntries(FWD.map((h) => [h, headers[h]]));
+
+test('TRUST_PROXY_HOPS > 0: X-Forwarded-Proto/Host/Port pass through as single values, XFF gets the peer appended', async (t) => {
+  const { upstream, gate } = await setup(t, { TRUST_PROXY_HOPS: '1' });
+  const incoming = {
+    'x-forwarded-for': '203.0.113.7',
+    'x-forwarded-proto': 'https',
+    'x-forwarded-host': 'app.example.test',
+    'x-forwarded-port': '443',
+  };
+  await request(gate.port, { path: '/x', headers: { cookie: SESSION_COOKIE, ...incoming } });
+  assert.equal(await rawUpgrade(gate.port, { cookie: SESSION_COOKIE, ...incoming }), 101);
+  const expected = { ...incoming, 'x-forwarded-for': '203.0.113.7, 127.0.0.1' };
+  assert.deepEqual(pickFwd(upstream.requests.find((r) => !r.upgrade).headers), expected);
+  assert.deepEqual(pickFwd(upstream.requests.find((r) => r.upgrade).headers), expected);
+});
+
+test('TRUST_PROXY_HOPS > 0 without incoming forwarded headers: the gate fills in its own view', async (t) => {
+  const { upstream, gate } = await setup(t, { TRUST_PROXY_HOPS: '1' });
+  await request(gate.port, { path: '/x', headers: { cookie: SESSION_COOKIE, host: 'app.example.test:8080' } });
+  assert.deepEqual(pickFwd(upstream.requests[0].headers), {
+    'x-forwarded-for': '127.0.0.1',
+    'x-forwarded-proto': 'http',
+    'x-forwarded-host': 'app.example.test:8080',
+    'x-forwarded-port': '8080',
+  });
+});
+
+test('TRUST_PROXY_HOPS = 0: client-supplied Proto/Host/Port are replaced by the gate\'s own view', async (t) => {
+  const { upstream, gate } = await setup(t, { TRUST_PROXY_HOPS: '0' });
+  const spoofed = {
+    host: 'app.example.test',
+    'x-forwarded-for': '6.6.6.6',
+    'x-forwarded-proto': 'https',
+    'x-forwarded-host': 'evil.test',
+    'x-forwarded-port': '8443',
+  };
+  await request(gate.port, { path: '/x', headers: { cookie: SESSION_COOKIE, ...spoofed } });
+  assert.equal(await rawUpgrade(gate.port, { cookie: SESSION_COOKIE, ...spoofed }), 101);
+  const expected = {
+    'x-forwarded-for': '6.6.6.6, 127.0.0.1',
+    'x-forwarded-proto': 'http',
+    'x-forwarded-host': 'app.example.test',
+    'x-forwarded-port': '80',
+  };
+  assert.deepEqual(pickFwd(upstream.requests.find((r) => !r.upgrade).headers), expected);
+  assert.deepEqual(pickFwd(upstream.requests.find((r) => r.upgrade).headers), expected);
+});
+
+// ---- security headers ----
+
+function assertPageHeaders(res, what) {
+  assert.equal(res.headers['x-frame-options'], 'DENY', what);
+  assert.equal(res.headers['x-content-type-options'], 'nosniff', what);
+}
+
+test('gate pages and assets carry X-Frame-Options / nosniff; proxied responses never do', async (t) => {
+  const { gate } = await setup(t);
+  assertPageHeaders(await request(gate.port, { path: '/' }), 'maintenance page');
+  assertPageHeaders(await request(gate.port, { method: 'HEAD', path: '/' }), 'maintenance page HEAD');
+  const asset = await request(gate.port, { path: '/_gate/assets/a.txt' });
+  assert.equal(asset.headers['x-content-type-options'], 'nosniff', 'asset');
+  const proxied = await request(gate.port, { path: '/x', headers: { cookie: SESSION_COOKIE } });
+  assert.equal(proxied.body, 'UPSTREAM GET /x');
+  assert.equal(proxied.headers['x-frame-options'], undefined);
+  assert.equal(proxied.headers['x-content-type-options'], undefined);
+});
+
+// ---- WebSocket routing ----
+
+test('WebSocket upgrade on a bypass path is proxied without a session', async (t) => {
+  const { upstream, gate } = await setup(t, { BYPASS_PATHS: '/ws' });
+  assert.equal(await rawUpgrade(gate.port), 101);
+  assert.equal(upstream.requests.filter((r) => r.upgrade).length, 1);
+});
+
+test('WebSocket upgrade for a host missing from GATE_ROUTES is refused even with a session', async (t) => {
+  const upstream = await startUpstream();
+  t.after(() => upstream.close());
+  const gate = await startGate({ GATE_ROUTES: `app.test=${upstream.url}`, BYPASS_PATHS: '/ws' });
+  t.after(() => gate.close());
+  assert.equal(await rawUpgrade(gate.port, { host: 'other.test', cookie: SESSION_COOKIE }), 503);
+  assert.equal(await rawUpgrade(gate.port, { host: 'app.test', cookie: SESSION_COOKIE }), 101);
+  assert.equal(upstream.requests.filter((r) => r.upgrade).length, 1);
 });

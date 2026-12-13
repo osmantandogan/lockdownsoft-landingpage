@@ -26,7 +26,7 @@ function clock(start = Date.UTC(2026, 11, 12, 12)) {
 
 /**
  * Upstream + gate wired with the real auth module. `env` is merged over the
- * users and secret; `opts` = {now, umami, limiter, noUmami, verify}.
+ * users and secret; `opts` = {now, umami, limiter, noUmami, verify, log}.
  */
 async function setup(t, env = {}, opts = {}) {
   const upstream = await startUpstream();
@@ -47,6 +47,7 @@ async function setup(t, env = {}, opts = {}) {
   if (umami) authDeps.umami = umami;
   if (opts.limiter) authDeps.limiter = opts.limiter;
   if (opts.verify) authDeps.verify = opts.verify;
+  authDeps.log = opts.log ?? (() => {});
   const auth = createAuth(config, authDeps);
   const gate = await startGate(fullEnv, { auth });
   t.after(() => gate.close());
@@ -292,7 +293,7 @@ test('expired session token shows the maintenance page', async (t) => {
 
 test('token for a user removed from config shows the maintenance page', async (t) => {
   const { gate, now, upstream } = await setup(t);
-  const token = sign({ u: 'ayse', exp: now() + DAY_MS }, SECRET);
+  const token = sign({ p: 'session', u: 'ayse', exp: now() + DAY_MS }, SECRET);
   const res = await request(gate.port, { path: '/', headers: { cookie: `gate_session=${token}` } });
   assert.equal(res.status, 503);
   assert.ok(res.body.includes(PAGE_MARKER));
@@ -302,11 +303,15 @@ test('token for a user removed from config shows the maintenance page', async (t
 test('token signed with another secret or with a bad payload is rejected', async (t) => {
   const { gate, now, upstream } = await setup(t);
   const tokens = [
-    sign({ u: 'osman', exp: now() + DAY_MS }, 'another-secret-another-secret-0123456'),
-    sign({ u: 'osman' }, SECRET),
-    sign({ u: 'osman', exp: String(now() + DAY_MS) }, SECRET),
-    sign({ u: ['osman'], exp: now() + DAY_MS }, SECRET),
-    sign({ u: 'toString', exp: now() + DAY_MS }, SECRET),
+    sign({ p: 'session', u: 'osman', exp: now() + DAY_MS }, 'another-secret-another-secret-0123456'),
+    sign({ p: 'session', u: 'osman' }, SECRET),
+    sign({ p: 'session', u: 'osman', exp: String(now() + DAY_MS) }, SECRET),
+    sign({ p: 'session', u: ['osman'], exp: now() + DAY_MS }, SECRET),
+    sign({ p: 'session', u: 'toString', exp: now() + DAY_MS }, SECRET),
+    // Right user and expiry, but no purpose or the form token's purpose.
+    sign({ u: 'osman', exp: now() + DAY_MS }, SECRET),
+    sign({ p: 'form', u: 'osman', exp: now() + DAY_MS }, SECRET),
+    sign({ p: 'form', ft: now(), u: 'osman', exp: now() + DAY_MS }, SECRET),
   ];
   for (const token of tokens) {
     const res = await request(gate.port, { path: '/', headers: { cookie: `gate_session=${token}` } });
@@ -336,7 +341,7 @@ test('session cookie is found among other cookies', async (t) => {
 
 test('sessionUser is synchronous and returns the username or null', async (t) => {
   const { auth, now } = await setup(t);
-  const token = sign({ u: 'osman', exp: now() + DAY_MS }, SECRET);
+  const token = sign({ p: 'session', u: 'osman', exp: now() + DAY_MS }, SECRET);
   assert.equal(auth.sessionUser({ headers: { cookie: `gate_session=${token}` } }), 'osman');
   assert.equal(auth.sessionUser({ headers: {} }), null);
   assert.equal(auth.sessionUser({}), null);
@@ -363,7 +368,7 @@ test('users configured without SESSION_SECRET: login is 404 and sessionUser is n
   const { gate, auth, now } = await setup(t, { UPSTREAM_URL: undefined, SESSION_SECRET: undefined });
   assert.equal((await request(gate.port, { path: '/_gate/login' })).status, 404);
   assert.equal((await login(gate.port, { username: 'osman', password: PASSWORD })).status, 404);
-  const token = sign({ u: 'osman', exp: now() + DAY_MS }, SECRET);
+  const token = sign({ p: 'session', u: 'osman', exp: now() + DAY_MS }, SECRET);
   assert.equal(auth.sessionUser({ headers: { cookie: `gate_session=${token}` } }), null);
 });
 
@@ -407,4 +412,24 @@ test('handle returns false for paths that are not auth routes', async (t) => {
   const { auth } = await setup(t);
   assert.equal(await auth.handle({ method: 'GET', url: '/_gate/form', headers: {} }, {}), false);
   assert.equal(await auth.handle({ method: 'GET', url: '/_gate/loginx', headers: {} }, {}), false);
+});
+
+test('login without enough X-Forwarded-For entries warns once through the injected log', async (t) => {
+  const logs = [];
+  const { gate } = await setup(t, { TRUST_PROXY_HOPS: '2' }, { log: (l) => logs.push(l) });
+  await login(gate.port, { username: 'osman', password: 'wrong' }, { 'x-forwarded-for': '198.51.100.1' });
+  await login(gate.port, { username: 'osman', password: 'wrong' }, { 'x-forwarded-for': '198.51.100.2' });
+  assert.equal(logs.length, 1);
+  assert.match(logs[0], /TRUST_PROXY_HOPS/);
+});
+
+test('login page answers carry X-Frame-Options and nosniff', async (t) => {
+  const { gate } = await setup(t);
+  for (const res of [
+    await request(gate.port, { path: '/_gate/login' }),
+    await login(gate.port, { username: 'osman', password: 'wrong' }),
+  ]) {
+    assert.equal(res.headers['x-frame-options'], 'DENY', String(res.status));
+    assert.equal(res.headers['x-content-type-options'], 'nosniff', String(res.status));
+  }
 });

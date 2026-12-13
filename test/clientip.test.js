@@ -43,3 +43,19 @@ test('IPv4-mapped IPv6 prefix is stripped', () => {
 test('missing socket address yields an empty string', () => {
   assert.equal(clientIp({ headers: {}, socket: {} }, 1), '');
 });
+
+test('a short or missing X-Forwarded-For logs one warning per log function, never the addresses', () => {
+  const lines = [];
+  const log = (l) => lines.push(l);
+  assert.equal(clientIp(req('1.1.1.1'), 2, log), '9.9.9.9');
+  assert.equal(clientIp(req(undefined), 1, log), '9.9.9.9');
+  assert.equal(lines.length, 1);
+  assert.match(lines[0], /TRUST_PROXY_HOPS/);
+  assert.ok(!lines[0].includes('1.1.1.1') && !lines[0].includes('9.9.9.9'));
+
+  const other = [];
+  clientIp(req('1.1.1.1, 2.2.2.2'), 1, (l) => other.push(l));
+  clientIp(req('1.1.1.1'), 0, (l) => other.push(l));
+  assert.deepEqual(other, [], 'no warning when the header is long enough or hops is 0');
+  clientIp(req(undefined), 1);
+});
