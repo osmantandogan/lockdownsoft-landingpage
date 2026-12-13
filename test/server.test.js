@@ -876,3 +876,21 @@ test('gate pages and assets carry X-Frame-Options / nosniff; proxied responses n
   assert.equal(proxied.headers['x-frame-options'], undefined);
   assert.equal(proxied.headers['x-content-type-options'], undefined);
 });
+
+// ---- WebSocket routing ----
+
+test('WebSocket upgrade on a bypass path is proxied without a session', async (t) => {
+  const { upstream, gate } = await setup(t, { BYPASS_PATHS: '/ws' });
+  assert.equal(await rawUpgrade(gate.port), 101);
+  assert.equal(upstream.requests.filter((r) => r.upgrade).length, 1);
+});
+
+test('WebSocket upgrade for a host missing from GATE_ROUTES is refused even with a session', async (t) => {
+  const upstream = await startUpstream();
+  t.after(() => upstream.close());
+  const gate = await startGate({ GATE_ROUTES: `app.test=${upstream.url}`, BYPASS_PATHS: '/ws' });
+  t.after(() => gate.close());
+  assert.equal(await rawUpgrade(gate.port, { host: 'other.test', cookie: SESSION_COOKIE }), 503);
+  assert.equal(await rawUpgrade(gate.port, { host: 'app.test', cookie: SESSION_COOKIE }), 101);
+  assert.equal(upstream.requests.filter((r) => r.upgrade).length, 1);
+});
