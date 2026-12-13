@@ -2,13 +2,14 @@ import { randomBytes } from 'node:crypto';
 import { clientIp } from './clientip.js';
 import { createLimiter } from './ratelimit.js';
 import { render, pickLang, escapeHtml } from './theme.js';
-import { isFormBody, readBody, splitUrl, send, redirect, track, errorMessage } from './http.js';
+import {
+  isFormBody, readBody, splitUrl, send, redirect, track, errorMessage, PAGE_HEADERS,
+} from './http.js';
 import { checkSubmission, formToken, FORM_LIMIT } from './spam.js';
 import { pageVars, langHeaders } from './server.js';
 
 const BODY_LIMIT = 64 * 1024;
 const USER_AGENT_MAX = 512;
-const PAGE_LIMIT = 500;
 const CSV_COLUMNS = ['id', 'created_at', 'project', 'name', 'email', 'message', 'lang', 'ip', 'mail_status'];
 const FORMULA_START = /^[=+\-@\t]/;
 
@@ -146,9 +147,8 @@ ${rows.length < total ? `<p class="note">${escapeHtml(L.cut(rows.length))}</p>\n
 }
 
 const PRIVATE_HEADERS = {
+  ...PAGE_HEADERS,
   'Cache-Control': 'no-store',
-  'X-Content-Type-Options': 'nosniff',
-  'X-Frame-Options': 'DENY',
   'X-Robots-Tag': 'noindex',
   'Referrer-Policy': 'no-referrer',
 };
@@ -187,7 +187,7 @@ export function createForm(config, {
     }
     const html = render(theme.page, pageVars(config, theme, req, { flash, form_ts: formTs() }));
     send(req, res, status, html, {
-      'Content-Type': 'text/html; charset=utf-8', ...langHeaders(config, req), ...headers,
+      ...PAGE_HEADERS, 'Content-Type': 'text/html; charset=utf-8', ...langHeaders(config, req), ...headers,
     });
   }
 
@@ -235,7 +235,7 @@ export function createForm(config, {
       const v = params.get(key);
       if (v !== null) fields[key] = v;
     }
-    const ip = clientIp(req, config.trustProxyHops);
+    const ip = clientIp(req, config.trustProxyHops, log);
     const t = now();
     const result = await checkSubmission({ fields, ip, now: t }, { config, limiter: budget, fetchImpl, secret });
     if (!result.ok) {
@@ -288,7 +288,7 @@ export function createForm(config, {
       });
       return;
     }
-    const html = submissionsPage(store.list({ limit: PAGE_LIMIT }), store.count(), pickLang(req));
+    const html = submissionsPage(store.list(), store.count(), pickLang(req));
     send(req, res, 200, html, {
       ...PRIVATE_HEADERS,
       ...langHeaders(config, req),

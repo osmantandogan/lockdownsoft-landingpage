@@ -32,6 +32,9 @@ Depoda birden fazla dal vardır:
 - **`model/klasik`:** Bugünkü sayfanın elden geçirilmiş hali. Koyu ve açık görünümü var.
 - **`model/geri-sayim`:** Açılış tarihine geri sayan model (`LAUNCH_DATE` ile).
 
+Model dalları çekirdekten `git merge main` ile güncellenir; bu, çekirdekteki
+değişiklikler `main` dalına birleştirildikten sonra yapılır (bölüm 12).
+
 Coolify'da yayınlanacak olan her zaman bir **`model/...`** dalıdır.
 Temanın `assets/` dosyaları küçük tutulmalıdır: kapı, okumayı 30 saniye
 durduran bağlantıyı keser ve çok yavaş bir bağlantıda büyük bir dosya bu
@@ -81,6 +84,8 @@ Aşağıdaki adımlar her proje için bir kez yapılır.
    ör. `http://uygulama-konteyner-adi:8080`. İç ad, yazılımın Coolify
    sayfasında konteyner adı olarak görünür. Kapı ile yazılım aynı sunucuda ve
    aynı Coolify ağında olmalıdır.
+   Arkadaki yazılım artık önünde bir vekil sunucu (proxy) daha görür: kendi
+   ayarlarında güvendiği vekil sayısı (ör. "trust proxy") varsa bir artırın.
 8. **Yayınlayın (Deploy).** Sonra:
    - Tarayıcıda alan adını açın → bakım sayfası gelmeli.
    - `/_gate/login` ile giriş yapın → arkadaki yazılım açılmalı.
@@ -283,6 +288,14 @@ Giriş yaptıktan sonra `/_gate/submissions` adresinde gönderimler listelenir;
 "CSV indir" bağlantısı hepsini Excel'de açılabilen bir dosya olarak verir.
 "Posta" sütunu bildirim e-postasının durumunu gösterir: gönderildi, başarısız,
 bekliyor ya da kapalı (SMTP ayarlı değil).
+
+İlk gönderimlerden sonra "IP" sütununa bakın: farklı ziyaretçilerin gerçek
+adresleri görünmelidir. Her satırda aynı adres varsa (çoğunlukla Coolify'ın ya
+da Cloudflare'in iç adresi) `TRUST_PROXY_HOPS` yanlıştır ve bütün ziyaretçiler
+aynı form ve giriş sınırını paylaşır. Önde yalnızca Coolify varsa `1`, önde
+ayrıca Cloudflare (turuncu bulut) varsa `2` yapın ve yeniden başlatın. Bu
+durumda uygulamanın günlüğünde bir kez `X-Forwarded-For has fewer entries than
+TRUST_PROXY_HOPS` satırı da görünebilir.
 
 ---
 

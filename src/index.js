@@ -56,12 +56,12 @@ export function createGate(config, { fetchImpl = fetch, now = Date.now, log = co
   const limiterLogin = createLimiter({ ...LOGIN_LIMIT, now });
   const limiterForm = createLimiter({ ...FORM_LIMIT, now });
   const umami = createUmami(config, fetchImpl, { log, now });
-  const auth = createAuth(config, { theme, limiter: limiterLogin, umami, now });
+  const auth = createAuth(config, { theme, limiter: limiterLogin, umami, now, log });
   const form = createForm(config, {
     theme, store, mailer: createMailer(config), limiter: limiterForm, auth, umami, fetchImpl, now, log,
   });
   const server = createServer(config, {
-    theme, proxy: createProxy(config, { log }), auth, form, umami, limiterLogin, limiterForm, log,
+    theme, proxy: createProxy(config, { log }), auth, form, umami, log,
   });
   server.headersTimeout = HEADERS_TIMEOUT_MS;
   server.requestTimeout = REQUEST_TIMEOUT_MS;

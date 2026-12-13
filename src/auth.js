@@ -4,10 +4,12 @@ import { sign, verify } from './tokens.js';
 import { clientIp } from './clientip.js';
 import { createLimiter } from './ratelimit.js';
 import { render } from './theme.js';
-import { isFormBody, readBody, splitUrl, send, redirect, track } from './http.js';
+import { isFormBody, readBody, splitUrl, send, redirect, track, PAGE_HEADERS } from './http.js';
 import { pageVars, targetFor, langHeaders } from './server.js';
 
 const COOKIE_NAME = 'gate_session';
+/** Purpose marker of session tokens; form timestamp tokens carry another (same key). */
+const SESSION_PURPOSE = 'session';
 const BODY_LIMIT = 8 * 1024;
 
 /** Login lockout: 5 failures per IP within 15 minutes. */
@@ -27,12 +29,13 @@ function readCookie(header) {
 
 /**
  * Login, logout and session reading. `deps = {theme, limiter, umami, now,
- * verify}`; `limiter` defaults to LOGIN_LIMIT on `now`, `umami` to a no-op,
- * `now` to Date.now, `verify` to verifyPassword (injectable for tests).
+ * verify, log}`; `limiter` defaults to LOGIN_LIMIT on `now`, `umami` to a
+ * no-op, `now` to Date.now, `verify` to verifyPassword (injectable for
+ * tests), `log` to console.error.
  * Usernames and passwords are never logged or tracked.
  */
 export function createAuth(config, {
-  theme, limiter, umami, now = Date.now, verify: verifyHash = verifyPassword,
+  theme, limiter, umami, now = Date.now, verify: verifyHash = verifyPassword, log = console.error,
 } = {}) {
   const attempts = limiter ?? createLimiter({ ...LOGIN_LIMIT, now });
   const enabled = config.users.size > 0 && typeof config.sessionSecret === 'string';
@@ -58,7 +61,8 @@ export function createAuth(config, {
       if (token === null || token === '') return null;
       const payload = verify(token, config.sessionSecret);
       if (payload === null) return null;
-      const { u, exp } = payload;
+      const { p, u, exp } = payload;
+      if (p !== SESSION_PURPOSE) return null;
       if (typeof u !== 'string' || !config.users.has(u)) return null;
       if (typeof exp !== 'number' || !Number.isFinite(exp) || exp <= now()) return null;
       return u;
@@ -70,7 +74,7 @@ export function createAuth(config, {
   function renderLogin(req, res, status, loginError, headers = {}) {
     const body = render(theme.login, pageVars(config, theme, req, { login_error: loginError }));
     send(req, res, status, body, {
-      'Content-Type': 'text/html; charset=utf-8', ...langHeaders(config, req), ...headers,
+      ...PAGE_HEADERS, 'Content-Type': 'text/html; charset=utf-8', ...langHeaders(config, req), ...headers,
     });
   }
 
@@ -97,7 +101,7 @@ export function createAuth(config, {
       send(req, res, 413, 'Payload Too Large\n', { Connection: 'close' });
       return;
     }
-    const ip = clientIp(req, config.trustProxyHops);
+    const ip = clientIp(req, config.trustProxyHops, log);
     // Record the attempt before checking so parallel guesses cannot exceed
     // the limit; a success clears the count, so only failures remain.
     if (!attempts.hit(ip).allowed) {
@@ -115,7 +119,7 @@ export function createAuth(config, {
     }
     attempts.reset(ip);
     track(umami, req, 'login_ok');
-    const token = sign({ u: username, exp: now() + config.sessionMs }, config.sessionSecret);
+    const token = sign({ p: SESSION_PURPOSE, u: username, exp: now() + config.sessionMs }, config.sessionSecret);
     const location = targetFor(config, req) !== null ? '/' : '/_gate/submissions';
     redirect(res, location, { 'Set-Cookie': cookie(token, Math.floor(config.sessionMs / 1000)) });
   }

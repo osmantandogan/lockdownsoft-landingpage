@@ -2,7 +2,7 @@ import http from 'node:http';
 import { createReadStream } from 'node:fs';
 import { extname } from 'node:path';
 import { render, pickLang, queryLang, escapeHtml } from './theme.js';
-import { splitUrl, errorMessage, send, track, hostOf } from './http.js';
+import { splitUrl, errorMessage, send, track, hostOf, PAGE_HEADERS } from './http.js';
 
 const GATE_PREFIX = '/_gate/';
 const ASSET_PREFIX = '/_gate/assets/';
@@ -71,15 +71,23 @@ export function pageVars(config, theme, req, extra = {}) {
   }, extra);
 }
 
-/** Decoded pathname for bypass matching, or null when it must never bypass. */
+/**
+ * Decoded pathname for bypass matching, or null when it must never bypass:
+ * a `;` anywhere (path parameters such as `..;/`), a `%` left after one
+ * decoding (double encoding), a backslash, NUL or a `.`/`..` segment. Such
+ * requests fall through to the normal session check.
+ */
 function bypassPath(rawPath) {
+  if (rawPath.includes(';')) return null;
   let path;
   try {
     path = decodeURIComponent(rawPath);
   } catch {
     return null;
   }
-  if (!path.startsWith('/') || path.includes('\0') || path.includes('\\')) return null;
+  if (!path.startsWith('/') || path.includes('\0') || path.includes('\\') || path.includes('%') || path.includes(';')) {
+    return null;
+  }
   if (path.split('/').some((seg) => seg === '..' || seg === '.')) return null;
   return path;
 }
@@ -151,6 +159,7 @@ function sendMaintenance(config, deps, req, res) {
   const body = render(deps.theme.page, pageVars(config, deps.theme, req, extra));
   const status = config.maintenanceStatus;
   const headers = {
+    ...PAGE_HEADERS,
     'Content-Type': 'text/html; charset=utf-8',
     'Cache-Control': 'no-store',
     'Content-Length': Buffer.byteLength(body),
@@ -189,7 +198,11 @@ function sessionUser(deps, log, req) {
   return null;
 }
 
-/** Target to proxy to under rules 2, 5 and 6, or null. */
+/**
+ * Upstream to proxy this request to, or null for the maintenance page:
+ * everything goes through when the gate is disabled; `/_gate/*` never does;
+ * bypass paths go through without a session; anything else needs a session.
+ */
 function proxyTarget(config, deps, log, req, path) {
   const target = targetFor(config, req);
   if (target === null) return null;
@@ -290,9 +303,8 @@ function guardGateResponse(req, res, proxied, idleMs, timers) {
 }
 
 /**
- * The gate's HTTP server. `deps = {theme, proxy, auth, form, umami,
- * limiterLogin, limiterForm, log, idleTimeoutMs, timers}`; `auth`, `form`
- * and `umami` are optional, `log` defaults to console.error and only ever
+ * The gate's HTTP server. `deps = {theme, proxy, auth, form, umami, log,
+ * idleTimeoutMs, timers}`; `auth`, `form` and `umami` are optional, `log` defaults to console.error and only ever
  * receives error messages, `idleTimeoutMs` to GATE_RESPONSE_IDLE_MS,
  * `timers` to the global {setInterval, clearInterval} (tests count them).
  */

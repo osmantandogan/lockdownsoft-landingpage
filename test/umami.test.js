@@ -16,6 +16,8 @@ function fakeReq({ url = '/about?x=1', headers = {}, remoteAddress = '203.0.113.
       'user-agent': UA,
       'accept-language': 'tr-TR,tr;q=0.9,en;q=0.8',
       referer: 'https://search.example.net/?q=x',
+      // As added by the one trusted proxy in front.
+      'x-forwarded-for': remoteAddress,
       ...headers,
     },
     socket: { remoteAddress },

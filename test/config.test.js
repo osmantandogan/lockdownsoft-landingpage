@@ -334,6 +334,13 @@ test('.env.example as committed cannot start a gate in front of an upstream', as
   assert.throws(() => loadConfig(env), /SESSION_SECRET|GATE_USERS/, 'its own UPSTREAM_URL is set too');
 });
 
+test('.env.example leaves DATA_DIR and THEME_DIR to the Docker image defaults', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const env = parseEnvFile(await readFile(new URL('../.env.example', import.meta.url), 'utf8'));
+  assert.ok(!Object.hasOwn(env, 'DATA_DIR'), 'DATA_DIR is commented out');
+  assert.ok(!Object.hasOwn(env, 'THEME_DIR'), 'THEME_DIR is commented out');
+});
+
 test('weak SESSION_SECRET values are refused without echoing them', () => {
   for (const secret of [
     'en-az-32-karakterlik-rastgele-bir-metin-girin',
