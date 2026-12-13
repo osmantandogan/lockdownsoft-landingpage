@@ -81,6 +81,8 @@ Aşağıdaki adımlar her proje için bir kez yapılır.
    ör. `http://uygulama-konteyner-adi:8080`. İç ad, yazılımın Coolify
    sayfasında konteyner adı olarak görünür. Kapı ile yazılım aynı sunucuda ve
    aynı Coolify ağında olmalıdır.
+   Arkadaki yazılım artık önünde bir vekil sunucu (proxy) daha görür: kendi
+   ayarlarında güvendiği vekil sayısı (ör. "trust proxy") varsa bir artırın.
 8. **Yayınlayın (Deploy).** Sonra:
    - Tarayıcıda alan adını açın → bakım sayfası gelmeli.
    - `/_gate/login` ile giriş yapın → arkadaki yazılım açılmalı.

@@ -788,3 +788,55 @@ test('a gate response that was queued still gets the idle limit once it owns the
   await serverClosed;
   assert.ok(await eventually(() => timers.live.size === 0), `${timers.live.size} interval(s) still live`);
 });
+
+// ---- forwarded headers ----
+
+const FWD = ['x-forwarded-for', 'x-forwarded-proto', 'x-forwarded-host', 'x-forwarded-port'];
+const pickFwd = (headers) => Object.fromEntries(FWD.map((h) => [h, headers[h]]));
+
+test('TRUST_PROXY_HOPS > 0: X-Forwarded-Proto/Host/Port pass through as single values, XFF gets the peer appended', async (t) => {
+  const { upstream, gate } = await setup(t, { TRUST_PROXY_HOPS: '1' });
+  const incoming = {
+    'x-forwarded-for': '203.0.113.7',
+    'x-forwarded-proto': 'https',
+    'x-forwarded-host': 'app.example.test',
+    'x-forwarded-port': '443',
+  };
+  await request(gate.port, { path: '/x', headers: { cookie: SESSION_COOKIE, ...incoming } });
+  assert.equal(await rawUpgrade(gate.port, { cookie: SESSION_COOKIE, ...incoming }), 101);
+  const expected = { ...incoming, 'x-forwarded-for': '203.0.113.7, 127.0.0.1' };
+  assert.deepEqual(pickFwd(upstream.requests.find((r) => !r.upgrade).headers), expected);
+  assert.deepEqual(pickFwd(upstream.requests.find((r) => r.upgrade).headers), expected);
+});
+
+test('TRUST_PROXY_HOPS > 0 without incoming forwarded headers: the gate fills in its own view', async (t) => {
+  const { upstream, gate } = await setup(t, { TRUST_PROXY_HOPS: '1' });
+  await request(gate.port, { path: '/x', headers: { cookie: SESSION_COOKIE, host: 'app.example.test:8080' } });
+  assert.deepEqual(pickFwd(upstream.requests[0].headers), {
+    'x-forwarded-for': '127.0.0.1',
+    'x-forwarded-proto': 'http',
+    'x-forwarded-host': 'app.example.test:8080',
+    'x-forwarded-port': '8080',
+  });
+});
+
+test('TRUST_PROXY_HOPS = 0: client-supplied Proto/Host/Port are replaced by the gate\'s own view', async (t) => {
+  const { upstream, gate } = await setup(t, { TRUST_PROXY_HOPS: '0' });
+  const spoofed = {
+    host: 'app.example.test',
+    'x-forwarded-for': '6.6.6.6',
+    'x-forwarded-proto': 'https',
+    'x-forwarded-host': 'evil.test',
+    'x-forwarded-port': '8443',
+  };
+  await request(gate.port, { path: '/x', headers: { cookie: SESSION_COOKIE, ...spoofed } });
+  assert.equal(await rawUpgrade(gate.port, { cookie: SESSION_COOKIE, ...spoofed }), 101);
+  const expected = {
+    'x-forwarded-for': '6.6.6.6, 127.0.0.1',
+    'x-forwarded-proto': 'http',
+    'x-forwarded-host': 'app.example.test',
+    'x-forwarded-port': '80',
+  };
+  assert.deepEqual(pickFwd(upstream.requests.find((r) => !r.upgrade).headers), expected);
+  assert.deepEqual(pickFwd(upstream.requests.find((r) => r.upgrade).headers), expected);
+});
