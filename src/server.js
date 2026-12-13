@@ -212,7 +212,10 @@ function hasUnreadBody(req) {
 /**
  * Default idle limit for a response the gate serves itself: a client that
  * stops reading a page or asset is dropped once no written byte has left
- * the socket for this long (detected within one to two periods).
+ * the socket for this long (detected within one to two periods). Progress
+ * is counted when the kernel accepts data, so a very slow reader of a file
+ * much larger than the socket send buffer can be dropped too; theme assets
+ * are meant to stay small.
  */
 export const GATE_RESPONSE_IDLE_MS = 30000;
 
@@ -220,29 +223,42 @@ export const GATE_RESPONSE_IDLE_MS = 30000;
  * Bounds how long a gate-served response may go without write progress.
  * It uses its own timer instead of the socket timeout, so nothing is left on
  * the connection for later (proxied) requests, and Node's keep-alive timeout
- * is never touched. While the response is still queued behind an earlier one
- * on the same connection (`res.socket` is null) it is not judged.
+ * is never touched. A response queued behind an earlier one on the same
+ * connection gets its timer only once it owns the socket; if the connection
+ * closes first it never gets one. The timer stops on finish, on close and
+ * when the socket closes.
  */
-function limitIdle(res, idleMs) {
-  let last = -1;
-  const timer = setInterval(() => {
-    const { socket } = res;
-    if (!socket) return;
-    // Bytes handed to the kernel: dispatched minus still pending.
-    const sent = socket.bytesWritten - socket.writableLength;
-    if (sent === last) {
-      stop();
-      res.destroy();
-    } else {
-      last = sent;
+function limitIdle(res, idleMs, timers) {
+  if (res.socket) start(res.socket);
+  else res.once('socket', start);
+
+  function start(socket) {
+    let last = -1;
+    const timer = timers.setInterval(() => {
+      if (socket.destroyed) {
+        stop();
+        return;
+      }
+      // Bytes handed to the kernel: dispatched minus still pending.
+      const sent = socket.bytesWritten - socket.writableLength;
+      if (sent === last) {
+        stop();
+        res.destroy();
+      } else {
+        last = sent;
+      }
+    }, idleMs);
+    timer.unref?.();
+    function stop() {
+      timers.clearInterval(timer);
+      res.removeListener('finish', stop);
+      res.removeListener('close', stop);
+      socket.removeListener('close', stop);
     }
-  }, idleMs);
-  timer.unref();
-  function stop() {
-    clearInterval(timer);
+    res.once('finish', stop);
+    res.once('close', stop);
+    socket.once('close', stop);
   }
-  res.once('finish', stop);
-  res.once('close', stop);
 }
 
 /**
@@ -255,11 +271,11 @@ function limitIdle(res, idleMs) {
  * socket is ended first and destroyed after a short linger so the client
  * can read the answer before a reset.
  */
-function guardGateResponse(req, res, proxied, idleMs) {
+function guardGateResponse(req, res, proxied, idleMs, timers) {
   const writeHead = res.writeHead;
   res.writeHead = function guardedWriteHead(...args) {
     if (proxied.has(res)) return writeHead.apply(this, args);
-    limitIdle(res, idleMs);
+    limitIdle(res, idleMs, timers);
     if (hasUnreadBody(req)) {
       res.setHeader('Connection', 'close');
       res.once('finish', () => {
@@ -275,13 +291,15 @@ function guardGateResponse(req, res, proxied, idleMs) {
 
 /**
  * The gate's HTTP server. `deps = {theme, proxy, auth, form, umami,
- * limiterLogin, limiterForm, log, idleTimeoutMs}`; `auth`, `form` and
- * `umami` are optional, `log` defaults to console.error and only ever
- * receives error messages, `idleTimeoutMs` to GATE_RESPONSE_IDLE_MS.
+ * limiterLogin, limiterForm, log, idleTimeoutMs, timers}`; `auth`, `form`
+ * and `umami` are optional, `log` defaults to console.error and only ever
+ * receives error messages, `idleTimeoutMs` to GATE_RESPONSE_IDLE_MS,
+ * `timers` to the global {setInterval, clearInterval} (tests count them).
  */
 export function createServer(config, deps) {
   const log = deps.log ?? console.error;
   const idleMs = deps.idleTimeoutMs ?? GATE_RESPONSE_IDLE_MS;
+  const timers = deps.timers ?? { setInterval, clearInterval };
   // Responses handed to the proxy: their bodies and duration are the app's.
   const proxied = new WeakSet();
   async function handle(req, res) {
@@ -325,7 +343,7 @@ export function createServer(config, deps) {
   }
 
   const server = http.createServer((req, res) => {
-    guardGateResponse(req, res, proxied, idleMs);
+    guardGateResponse(req, res, proxied, idleMs, timers);
     handle(req, res).catch((err) => {
       log(`gate: request handler failed: ${errorMessage(err)}`);
       if (!res.headersSent) send(req, res, 500, 'Internal Server Error\n');

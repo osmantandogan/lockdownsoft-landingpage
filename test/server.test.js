@@ -708,3 +708,83 @@ test('a gate page queued behind a proxied response leaves no idle limit for a la
     client.destroy();
   }
 });
+
+/** setInterval/clearInterval pair that tracks live intervals. */
+function trackedTimers() {
+  const live = new Set();
+  return {
+    live,
+    setInterval(fn, ms) {
+      const id = setInterval(fn, ms);
+      live.add(id);
+      return id;
+    },
+    clearInterval(id) {
+      live.delete(id);
+      clearInterval(id);
+    },
+  };
+}
+
+async function bigAssetTheme(t) {
+  const dir = mkdtempSync(join(tmpdir(), 'gate-theme-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  cpSync(FIXTURE_THEME, dir, { recursive: true });
+  writeFileSync(join(dir, 'assets', 'big.bin'), Buffer.alloc(48 * 1024 * 1024, 1));
+  return loadTheme(dir);
+}
+
+/** Waits until `check()` is true or `ms` passed; returns the last result. */
+async function eventually(check, ms = 3000) {
+  const end = Date.now() + ms;
+  while (!check() && Date.now() < end) await delay(20);
+  return check();
+}
+
+test('no idle timer outlives a connection that closes while a gate response is queued', { timeout: 20000 }, async (t) => {
+  const timers = trackedTimers();
+  const proxy = keepAliveProxy();
+  const { gate } = await setup(t, {}, { theme: await bigAssetTheme(t), proxy, timers, idleTimeoutMs: IDLE_MS });
+  const page = 'GET / HTTP/1.1\r\nHost: a.test\r\n\r\n';
+  const variants = [
+    // [name, head request, how the connection ends]
+    ['client closes behind a big asset', 'GET /_gate/assets/big.bin HTTP/1.1\r\nHost: a.test\r\n\r\n', 'client'],
+    ['gate idle drop of the head asset', 'GET /_gate/assets/big.bin HTTP/1.1\r\nHost: a.test\r\n\r\n', 'idle'],
+    ['client closes behind a proxied stream', `GET /sse HTTP/1.1\r\nHost: a.test\r\nCookie: ${SESSION_COOKIE}\r\n\r\n`, 'client'],
+  ];
+  for (const [name, head, end] of variants) {
+    const serverClosed = new Promise((resolve) => {
+      gate.server.once('connection', (s) => s.once('close', resolve));
+    });
+    const socket = net.connect(gate.port, '127.0.0.1');
+    socket.on('error', () => {});
+    t.after(() => socket.destroy());
+    await new Promise((resolve) => socket.once('connect', resolve));
+    socket.pause();
+    socket.write(head + page);
+    if (end === 'client') {
+      await delay(30);
+      socket.destroy();
+    }
+    await serverClosed;
+    assert.ok(await eventually(() => timers.live.size === 0), `${name}: ${timers.live.size} interval(s) still live`);
+  }
+  proxy.endSse();
+});
+
+test('a gate response that was queued still gets the idle limit once it owns the socket', { timeout: 20000 }, async (t) => {
+  const timers = trackedTimers();
+  const { gate } = await setup(t, {}, { theme: await bigAssetTheme(t), timers, idleTimeoutMs: IDLE_MS });
+  const serverClosed = new Promise((resolve) => {
+    gate.server.once('connection', (s) => s.once('close', resolve));
+  });
+  const socket = net.connect(gate.port, '127.0.0.1');
+  socket.on('error', () => {});
+  t.after(() => socket.destroy());
+  await new Promise((resolve) => socket.once('connect', resolve));
+  socket.pause();
+  socket.write('GET /_gate/assets/a.txt HTTP/1.1\r\nHost: a.test\r\n\r\n'
+    + 'GET /_gate/assets/big.bin HTTP/1.1\r\nHost: a.test\r\n\r\n');
+  await serverClosed;
+  assert.ok(await eventually(() => timers.live.size === 0), `${timers.live.size} interval(s) still live`);
+});

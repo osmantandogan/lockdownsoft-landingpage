@@ -33,6 +33,9 @@ Depoda birden fazla dal vardır:
 - **`model/geri-sayim`:** Açılış tarihine geri sayan model (`LAUNCH_DATE` ile).
 
 Coolify'da yayınlanacak olan her zaman bir **`model/...`** dalıdır.
+Temanın `assets/` dosyaları küçük tutulmalıdır: kapı, okumayı 30 saniye
+durduran bağlantıyı keser ve çok yavaş bir bağlantıda büyük bir dosya bu
+sınıra takılabilir.
 Proje adı, e-posta, konumlar, vurgu rengi ve metinler ortam ayarından değişir;
 her proje için ayrı dal açmaya gerek yoktur.
 
