@@ -1,8 +1,8 @@
 import http from 'node:http';
 import { createReadStream } from 'node:fs';
 import { extname } from 'node:path';
-import { render, pickLang, escapeHtml } from './theme.js';
-import { splitUrl, errorMessage, send, track } from './http.js';
+import { render, pickLang, queryLang, escapeHtml } from './theme.js';
+import { splitUrl, errorMessage, send, track, hostOf } from './http.js';
 
 const GATE_PREFIX = '/_gate/';
 const ASSET_PREFIX = '/_gate/assets/';
@@ -29,22 +29,6 @@ const CONTENT_TYPES = {
   '.ttf': 'font/ttf',
   '.otf': 'font/otf',
 };
-
-/** Request host, lower-cased, without port or trailing dot; null when absent. */
-export function hostOf(req) {
-  const raw = req.headers?.host;
-  if (typeof raw !== 'string') return null;
-  let host = raw.trim().toLowerCase();
-  if (host.startsWith('[')) {
-    const end = host.indexOf(']');
-    host = end === -1 ? host : host.slice(0, end + 1);
-  } else {
-    const colon = host.indexOf(':');
-    if (colon !== -1) host = host.slice(0, colon);
-  }
-  if (host.endsWith('.')) host = host.slice(0, -1);
-  return host === '' ? null : host;
-}
 
 /**
  * Upstream URL for this request, or null. With GATE_ROUTES set only listed
@@ -147,15 +131,17 @@ function serveAsset(theme, req, res, rawPath) {
   });
 }
 
-function langCookie(config, req) {
-  const lang = new URLSearchParams(splitUrl(req.url).query).get('lang');
-  if (lang === null) return null;
-  const l = lang.trim().toLowerCase();
-  if (l !== 'tr' && l !== 'en') return null;
+/**
+ * `{'Set-Cookie': ...}` remembering a supported `?lang=` choice, or `{}`
+ * when the request carries none. Used by every page the gate renders itself.
+ */
+export function langHeaders(config, req) {
+  const l = queryLang(req.url);
+  if (l === null) return {};
   let cookie = `gate_lang=${l}; Path=/; Max-Age=${LANG_COOKIE_MAX_AGE}; SameSite=Lax`;
   if (config.cookieDomain) cookie += `; Domain=${config.cookieDomain}`;
   if (config.secureCookies) cookie += '; Secure';
-  return cookie;
+  return { 'Set-Cookie': cookie };
 }
 
 function sendMaintenance(config, deps, req, res) {
@@ -173,8 +159,7 @@ function sendMaintenance(config, deps, req, res) {
     headers['Retry-After'] = String(config.retryAfter);
     headers['X-Robots-Tag'] = 'noindex';
   }
-  const cookie = langCookie(config, req);
-  if (cookie !== null) headers['Set-Cookie'] = cookie;
+  Object.assign(headers, langHeaders(config, req));
   res.writeHead(status, headers);
   res.end(req.method === 'HEAD' ? undefined : body);
   if (isPageView(req)) track(deps.umami, req);
@@ -191,17 +176,15 @@ function isPageView(req) {
  * other value (including a Promise) mean "not logged in".
  */
 function sessionUser(deps, log, req) {
-  let user;
   try {
-    user = deps.auth?.sessionUser?.(req);
+    const user = deps.auth?.sessionUser?.(req);
+    if (typeof user === 'string' && user !== '') return user;
+    if (user !== null && user !== undefined && user !== '') {
+      if (typeof user.then === 'function') user.then(null, () => {});
+      log('gate: session check returned a non-string value; treated as logged out');
+    }
   } catch (err) {
     log(`gate: session check failed: ${errorMessage(err)}`);
-    return null;
-  }
-  if (typeof user === 'string' && user !== '') return user;
-  if (user !== null && user !== undefined && user !== '') {
-    if (typeof user.then === 'function') user.then(null, () => {});
-    log('gate: session check returned a non-string value; treated as logged out');
   }
   return null;
 }
@@ -216,13 +199,109 @@ function proxyTarget(config, deps, log, req, path) {
   return sessionUser(deps, log, req) !== null ? target : null;
 }
 
+/** Time the client gets to read a response before an unread-body socket is destroyed. */
+const UNREAD_BODY_LINGER_MS = 1000;
+
+/** The request declares a body that has not fully arrived yet. */
+function hasUnreadBody(req) {
+  if (req.complete) return false;
+  const length = Number(req.headers['content-length']);
+  return req.headers['transfer-encoding'] !== undefined || (Number.isFinite(length) && length > 0);
+}
+
+/**
+ * Default idle limit for a response the gate serves itself: a client that
+ * stops reading a page or asset is dropped once no written byte has left
+ * the socket for this long (detected within one to two periods). Progress
+ * is counted when the kernel accepts data, so a very slow reader of a file
+ * much larger than the socket send buffer can be dropped too; theme assets
+ * are meant to stay small.
+ */
+export const GATE_RESPONSE_IDLE_MS = 30000;
+
+/**
+ * Bounds how long a gate-served response may go without write progress.
+ * It uses its own timer instead of the socket timeout, so nothing is left on
+ * the connection for later (proxied) requests, and Node's keep-alive timeout
+ * is never touched. A response queued behind an earlier one on the same
+ * connection gets its timer only once it owns the socket; if the connection
+ * closes first it never gets one. The timer stops on finish, on close and
+ * when the socket closes.
+ */
+function limitIdle(res, idleMs, timers) {
+  if (res.socket) start(res.socket);
+  else res.once('socket', start);
+
+  function start(socket) {
+    let last = -1;
+    const timer = timers.setInterval(() => {
+      if (socket.destroyed) {
+        stop();
+        return;
+      }
+      // Bytes handed to the kernel: dispatched minus still pending.
+      const sent = socket.bytesWritten - socket.writableLength;
+      if (sent === last) {
+        stop();
+        res.destroy();
+      } else {
+        last = sent;
+      }
+    }, idleMs);
+    timer.unref?.();
+    function stop() {
+      timers.clearInterval(timer);
+      res.removeListener('finish', stop);
+      res.removeListener('close', stop);
+      socket.removeListener('close', stop);
+    }
+    res.once('finish', stop);
+    res.once('close', stop);
+    socket.once('close', stop);
+  }
+}
+
+/**
+ * For every response the gate serves itself (not proxied): an idle limit
+ * (see limitIdle), and when the request body has not been fully received by
+ * the time the headers go out, answer with `Connection: close` and drop the
+ * socket shortly after the response is flushed, so a client cannot hold the
+ * connection by trickling a large declared body. Bodyless requests keep
+ * keep-alive. Proxied responses are left alone (long uploads, SSE). The
+ * socket is ended first and destroyed after a short linger so the client
+ * can read the answer before a reset.
+ */
+function guardGateResponse(req, res, proxied, idleMs, timers) {
+  const writeHead = res.writeHead;
+  res.writeHead = function guardedWriteHead(...args) {
+    if (proxied.has(res)) return writeHead.apply(this, args);
+    limitIdle(res, idleMs, timers);
+    if (hasUnreadBody(req)) {
+      res.setHeader('Connection', 'close');
+      res.once('finish', () => {
+        const { socket } = req;
+        if (!socket || socket.destroyed) return;
+        socket.end();
+        setTimeout(() => socket.destroy(), UNREAD_BODY_LINGER_MS).unref();
+      });
+    }
+    return writeHead.apply(this, args);
+  };
+}
+
 /**
  * The gate's HTTP server. `deps = {theme, proxy, auth, form, umami,
- * limiterLogin, limiterForm, log}`; `auth`, `form` and `umami` are optional,
- * `log` defaults to console.error and only ever receives error messages.
+ * limiterLogin, limiterForm, log, idleTimeoutMs, timers}`; `auth`, `form`
+ * and `umami` are optional, `log` defaults to console.error and only ever
+ * receives error messages, `idleTimeoutMs` to GATE_RESPONSE_IDLE_MS,
+ * `timers` to the global {setInterval, clearInterval} (tests count them).
  */
 export function createServer(config, deps) {
   const log = deps.log ?? console.error;
+  const idleMs = deps.idleTimeoutMs ?? GATE_RESPONSE_IDLE_MS;
+  const timers = deps.timers ?? { setInterval, clearInterval };
+  // Responses handed to the proxy: their bodies and duration are the app's.
+  const proxied = new WeakSet();
   async function handle(req, res) {
     const { path } = splitUrl(req.url);
 
@@ -234,6 +313,7 @@ export function createServer(config, deps) {
     if (!config.gateEnabled) {
       const target = targetFor(config, req);
       if (target !== null) {
+        proxied.add(res);
         deps.proxy.web(req, res, target);
         return;
       }
@@ -254,6 +334,7 @@ export function createServer(config, deps) {
 
     const target = proxyTarget(config, deps, log, req, path);
     if (target !== null) {
+      proxied.add(res);
       deps.proxy.web(req, res, target);
       return;
     }
@@ -262,6 +343,7 @@ export function createServer(config, deps) {
   }
 
   const server = http.createServer((req, res) => {
+    guardGateResponse(req, res, proxied, idleMs, timers);
     handle(req, res).catch((err) => {
       log(`gate: request handler failed: ${errorMessage(err)}`);
       if (!res.headersSent) send(req, res, 500, 'Internal Server Error\n');
@@ -269,15 +351,25 @@ export function createServer(config, deps) {
     });
   });
 
-  server.on('upgrade', (req, socket, head) => {
-    socket.on('error', () => {});
-    const target = proxyTarget(config, deps, log, req, splitUrl(req.url).path);
-    if (target !== null) {
-      deps.proxy.ws(req, socket, head, target);
-      return;
-    }
+  function refuseUpgrade(socket) {
+    if (socket.destroyed) return;
     socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n',
       () => socket.destroy());
+  }
+
+  // A throwing dependency here would otherwise be an uncaught exception.
+  server.on('upgrade', (req, socket, head) => {
+    socket.on('error', () => {});
+    try {
+      const target = proxyTarget(config, deps, log, req, splitUrl(req.url).path);
+      if (target !== null) {
+        deps.proxy.ws(req, socket, head, target);
+        return;
+      }
+    } catch (err) {
+      log(`gate: upgrade handler failed: ${errorMessage(err)}`);
+    }
+    refuseUpgrade(socket);
   });
 
   return server;

@@ -50,6 +50,22 @@ export function readBody(req, limit, timeoutMs = BODY_TIMEOUT_MS) {
   });
 }
 
+/** Request host, lower-cased, without port or trailing dot; null when absent. */
+export function hostOf(req) {
+  const raw = req.headers?.host;
+  if (typeof raw !== 'string') return null;
+  let host = raw.trim().toLowerCase();
+  if (host.startsWith('[')) {
+    const end = host.indexOf(']');
+    host = end === -1 ? host : host.slice(0, end + 1);
+  } else {
+    const colon = host.indexOf(':');
+    if (colon !== -1) host = host.slice(0, colon);
+  }
+  if (host.endsWith('.')) host = host.slice(0, -1);
+  return host === '' ? null : host;
+}
+
 /** Splits a request URL into path and query string (without `?`). */
 export function splitUrl(url) {
   const raw = typeof url === 'string' ? url : '/';

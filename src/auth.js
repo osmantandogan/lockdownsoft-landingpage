@@ -5,7 +5,7 @@ import { clientIp } from './clientip.js';
 import { createLimiter } from './ratelimit.js';
 import { render } from './theme.js';
 import { isFormBody, readBody, splitUrl, send, redirect, track } from './http.js';
-import { pageVars, targetFor } from './server.js';
+import { pageVars, targetFor, langHeaders } from './server.js';
 
 const COOKIE_NAME = 'gate_session';
 const BODY_LIMIT = 8 * 1024;
@@ -26,11 +26,14 @@ function readCookie(header) {
 }
 
 /**
- * Login, logout and session reading. `deps = {theme, limiter, umami, now}`;
- * `limiter` defaults to LOGIN_LIMIT on `now`, `umami` to a no-op, `now` to
- * Date.now. Usernames and passwords are never logged or tracked.
+ * Login, logout and session reading. `deps = {theme, limiter, umami, now,
+ * verify}`; `limiter` defaults to LOGIN_LIMIT on `now`, `umami` to a no-op,
+ * `now` to Date.now, `verify` to verifyPassword (injectable for tests).
+ * Usernames and passwords are never logged or tracked.
  */
-export function createAuth(config, { theme, limiter, umami, now = Date.now } = {}) {
+export function createAuth(config, {
+  theme, limiter, umami, now = Date.now, verify: verifyHash = verifyPassword,
+} = {}) {
   const attempts = limiter ?? createLimiter({ ...LOGIN_LIMIT, now });
   const enabled = config.users.size > 0 && typeof config.sessionSecret === 'string';
   // Hashed up front so an unknown username costs one scrypt run like a known
@@ -66,16 +69,18 @@ export function createAuth(config, { theme, limiter, umami, now = Date.now } = {
 
   function renderLogin(req, res, status, loginError, headers = {}) {
     const body = render(theme.login, pageVars(config, theme, req, { login_error: loginError }));
-    send(req, res, status, body, { 'Content-Type': 'text/html; charset=utf-8', ...headers });
+    send(req, res, status, body, {
+      'Content-Type': 'text/html; charset=utf-8', ...langHeaders(config, req), ...headers,
+    });
   }
 
   async function checkCredentials(username, password) {
     const hash = config.users.get(username);
     if (typeof hash !== 'string') {
-      await verifyPassword(password, await dummyHash);
+      await verifyHash(password, await dummyHash);
       return false;
     }
-    return verifyPassword(password, hash);
+    return verifyHash(password, hash);
   }
 
   async function postLogin(req, res) {

@@ -129,11 +129,11 @@ test('valid post (JSON) stores exactly one row with project, ip and lang, then m
   assert.equal(ctx.events[0][2], undefined, 'no form contents sent to analytics');
 });
 
-test('valid post (HTML) redirects to /?sent=1', async (t) => {
+test('valid post (HTML) redirects to /?sent=1#gate-form', async (t) => {
   const ctx = await setup(t);
   const res = await post(ctx, valid());
   assert.equal(res.status, 303);
-  assert.equal(res.headers.location, '/?sent=1');
+  assert.equal(res.headers.location, '/?sent=1#gate-form');
   assert.equal(ctx.store.list().length, 1);
 });
 
@@ -172,7 +172,7 @@ test('honeypot post looks like success, stores and sends nothing', async (t) => 
   assert.deepEqual(JSON.parse(json.body), { ok: true });
   const html = await post(ctx, valid({ website: 'http://spam.example' }));
   assert.equal(html.status, 303);
-  assert.equal(html.headers.location, '/?sent=1');
+  assert.equal(html.headers.location, '/?sent=1#gate-form');
   assert.equal(ctx.store.list().length, 0);
   assert.equal(ctx.mailed.length, 0);
   assert.deepEqual(ctx.events.map((e) => [e[1], e[2]]), [
@@ -291,6 +291,29 @@ test('submissions with session: escaped table, newest first, links', async (t) =
     headers: { Cookie: SESSION_COOKIE, 'Accept-Language': 'en' },
   });
   assert.match(en.body, /<html lang="en"/);
+});
+
+test('?lang= on the submissions page and on a form error page sets gate_lang like the maintenance page', async (t) => {
+  const ctx = await setup(t);
+  const list = await request(ctx.gate.port, {
+    path: '/_gate/submissions?lang=EN',
+    headers: { Cookie: SESSION_COOKIE, 'Accept-Language': 'tr' },
+  });
+  assert.match(list.body, /<html lang="en"/);
+  assert.ok((list.headers['set-cookie'] ?? []).some((c) => c.startsWith('gate_lang=en;')));
+  const plain = await request(ctx.gate.port, { path: '/_gate/submissions', headers: { Cookie: SESSION_COOKIE } });
+  assert.equal(plain.headers['set-cookie'], undefined);
+
+  const body = new URLSearchParams({ ...valid({ email: 'nope' }), ts: ctx.form.formTs() }).toString();
+  const error = await request(ctx.gate.port, {
+    method: 'POST',
+    path: '/_gate/form?lang=en',
+    headers: { 'content-type': 'application/x-www-form-urlencoded', 'content-length': Buffer.byteLength(body) },
+    body,
+  });
+  assert.equal(error.status, 400);
+  assert.ok(error.body.includes('<h1>Under maintenance</h1>'));
+  assert.ok((error.headers['set-cookie'] ?? []).some((c) => c.startsWith('gate_lang=en;')));
 });
 
 test('submissions page shows the real total and a note when cut; CSV has every row', async (t) => {
