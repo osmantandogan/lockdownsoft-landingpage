@@ -58,9 +58,9 @@ test('page view: one POST to /api/send with the visitor UA, IP and the payload f
     payload: {
       website: 'site-123',
       hostname: 'example.com',
-      url: '/about?x=1',
+      url: '/about',
       language: 'tr-TR',
-      referrer: 'https://search.example.net/?q=x',
+      referrer: 'https://search.example.net/',
     },
   });
 });
@@ -163,4 +163,34 @@ test('a response body that cannot be cancelled does not cause an unhandled rejec
   } finally {
     process.off('unhandledRejection', onUnhandled);
   }
+});
+
+test('query strings and fragments never reach Umami (they can carry e-mails or tokens)', () => {
+  const { calls, fetchImpl } = recorder();
+  const umami = createUmami(loadConfig(CONFIGURED), fetchImpl);
+  umami.track(fakeReq({
+    url: '/reset?email=kisi%40example.org&token=s3cr3t',
+    headers: { referer: 'https://mail.example.net/inbox/42?email=kisi@example.org&token=s3cr3t#frag' },
+  }));
+  const { payload } = calls[0].body;
+  assert.equal(payload.url, '/reset');
+  assert.equal(payload.referrer, 'https://mail.example.net/inbox/42');
+  const raw = JSON.stringify(calls[0].body);
+  for (const leak of ['email', 'kisi', 'token', 's3cr3t', 'frag']) assert.equal(raw.includes(leak), false, leak);
+});
+
+test('a referrer that is not an http(s) URL is dropped', () => {
+  const { calls, fetchImpl } = recorder();
+  const umami = createUmami(loadConfig(CONFIGURED), fetchImpl);
+  for (const referer of ['not a url', 'javascript:alert(1)', 'android-app://com.example/', 'ftp://files.example/x']) {
+    umami.track(fakeReq({ headers: { referer } }));
+  }
+  assert.equal(calls.length, 4);
+  for (const c of calls) assert.equal(Object.hasOwn(c.body.payload, 'referrer'), false);
+});
+
+test('a referrer with credentials keeps only origin and path', () => {
+  const { calls, fetchImpl } = recorder();
+  createUmami(loadConfig(CONFIGURED), fetchImpl).track(fakeReq({ headers: { referer: 'https://user:pw@site.example:8443/a/b?c=d' } }));
+  assert.equal(calls[0].body.payload.referrer, 'https://site.example:8443/a/b');
 });

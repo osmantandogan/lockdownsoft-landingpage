@@ -15,7 +15,7 @@
 {{#launch_date}}<p class="launch" data-launch="{{launch_date}}">{{t_launch}}</p>{{/launch_date}}
 <a href="?lang={{other_lang}}">{{other_lang}}</a>
 {{#flash}}<p class="flash" data-flash="{{flash}}">FLASH-{{flash}}</p>{{/flash}}
-<form method="post" action="/_gate/form">
+<form id="gate-form" method="post" action="/_gate/form">
 <input name="name">
 <input name="email" type="email">
 <textarea name="message"></textarea>

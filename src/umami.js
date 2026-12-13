@@ -1,6 +1,5 @@
 import { clientIp } from './clientip.js';
-import { errorMessage } from './http.js';
-import { hostOf } from './server.js';
+import { errorMessage, hostOf, splitUrl } from './http.js';
 
 const TIMEOUT_MS = 3000;
 const LOG_INTERVAL_MS = 60000;
@@ -25,6 +24,23 @@ function header(req, name) {
   return typeof v === 'string' ? v.trim() : '';
 }
 
+/**
+ * Origin + path of an http(s) Referer; query, fragment and credentials are
+ * dropped (they can carry e-mail addresses or tokens). '' when unusable.
+ */
+function referrerOf(req) {
+  const raw = header(req, 'referer');
+  if (raw === '') return '';
+  let url;
+  try {
+    url = new URL(raw);
+  } catch {
+    return '';
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return '';
+  return `${url.origin}${url.pathname}`;
+}
+
 /** First language tag of Accept-Language, e.g. `tr-TR`. */
 function language(req) {
   const first = header(req, 'accept-language').split(',')[0].split(';')[0].trim();
@@ -33,7 +49,8 @@ function language(req) {
 
 /**
  * Server-side Umami events (`POST <UMAMI_URL>/api/send`). `track(req)` sends
- * a page view, `track(req, name, data?)` a named event. Fire-and-forget:
+ * a page view, `track(req, name, data?)` a named event. The URL is sent
+ * as a path only and the referrer as origin + path, never a query string. Fire-and-forget:
  * returns immediately, never throws; failures are logged at most once a
  * minute. Nothing is sent when Umami is not configured or the visitor sent
  * no User-Agent (Umami drops bot-like requests). Only request metadata is
@@ -59,11 +76,11 @@ export function createUmami(config, fetchImpl = fetch, { log = console.error, no
       const payload = {
         website: config.umami.websiteId,
         hostname: cut(hostOf(req) ?? '', MAX.hostname),
-        url: cut(typeof req.url === 'string' ? req.url : '/', MAX.url),
+        url: cut(splitUrl(req.url).path.split('#')[0] || '/', MAX.url),
       };
       const lang = language(req);
       if (lang !== '') payload.language = cut(lang, MAX.language);
-      const referrer = header(req, 'referer');
+      const referrer = referrerOf(req);
       if (referrer !== '') payload.referrer = cut(referrer, MAX.referrer);
       if (typeof name === 'string' && name !== '') payload.name = name;
       if (data !== undefined) payload.data = data;

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { loadConfig } from '../src/config.js';
 
 const HASH = 'scrypt.c2FsdHNhbHRzYWx0c2FsdA.a2V5a2V5a2V5a2V5a2V5a2V5a2V5a2V5a2V5a2V5a2U';
-const SECRET = 'a'.repeat(32);
+const SECRET = 'config-test-secret-config-test-secret-01';
 const withUpstream = (extra = {}) => ({
   UPSTREAM_URL: 'http://app:8080',
   GATE_USERS: `alice:${HASH}`,
@@ -179,8 +179,108 @@ test('LOCATIONS, COOKIE_DOMAIN, LAUNCH_DATE', () => {
   const c = loadConfig({ LOCATIONS: 'A | B|C', COOKIE_DOMAIN: '.ldserp.com', LAUNCH_DATE: '2027-01-01T00:00:00Z' });
   assert.deepEqual(c.locations, ['A', 'B', 'C']);
   assert.equal(c.cookieDomain, '.ldserp.com');
-  assert.equal(c.launchDate, '2027-01-01T00:00:00Z');
+  assert.equal(c.launchDate, '2027-01-01T00:00:00.000Z');
   assert.throws(() => loadConfig({ LAUNCH_DATE: 'soon' }), /LAUNCH_DATE/);
+});
+
+test('LAUNCH_DATE accepts full ISO timestamps with Z or an offset and normalises them', () => {
+  for (const [value, iso] of [
+    ['2027-01-21T10:00:00+03:00', '2027-01-21T07:00:00.000Z'],
+    ['2027-01-21T07:00Z', '2027-01-21T07:00:00.000Z'],
+    ['2027-01-21T10:00+03:00', '2027-01-21T07:00:00.000Z'],
+    ['2027-01-21T02:30:15-05:00', '2027-01-21T07:30:15.000Z'],
+    [' 2027-01-21T07:00:00Z ', '2027-01-21T07:00:00.000Z'],
+  ]) {
+    assert.equal(loadConfig({ LAUNCH_DATE: value }).launchDate, iso, `value: ${value}`);
+  }
+});
+
+test('LAUNCH_DATE rejects date-only, offset-less and non-ISO forms with an example', () => {
+  for (const bad of [
+    '2027-01-21',
+    '2027-01-21T10:00',
+    '2027-01-21T10:00:00',
+    '2027-01-21 10:00:00+03:00',
+    '2027-01-21T10:00:00+0300',
+    '2027-01-21T10:00:00z',
+    '21.01.2027 10:00',
+    'Jan 21 2027 10:00 GMT+0300',
+    '1800514800000',
+    '2027-02-30T10:00Z',
+    '2027-13-01T10:00Z',
+    '2027-01-21T24:00Z',
+    '2027-01-21T10:60Z',
+    '2027-01-21T10:00:00+24:00',
+  ]) {
+    assert.throws(() => loadConfig({ LAUNCH_DATE: bad }), (err) => {
+      assert.match(err.message, /LAUNCH_DATE/);
+      assert.match(err.message, /2027-01-21T10:00:00\+03:00/, 'shows a valid example');
+      return true;
+    }, `value: ${bad}`);
+  }
+});
+
+const b64 = (n) => Buffer.alloc(n, 7).toString('base64url');
+
+test('GATE_USERS rejects hashes whose salt or key decode to the wrong length, naming the entry only', () => {
+  for (const [salt, key] of [[b64(15), b64(32)], [b64(17), b64(32)], [b64(16), b64(31)], [b64(16), b64(33)], ['QUJD', 'REVG']]) {
+    const hash = `scrypt.${salt}.${key}`;
+    const value = `alice:${HASH},bob:${hash}`;
+    assert.throws(() => loadConfig(withUpstream({ GATE_USERS: value })), (err) => {
+      assert.match(err.message, /GATE_USERS/);
+      assert.match(err.message, /entry 2/);
+      assert.ok(!err.message.includes(salt) && !err.message.includes(key), 'hash not echoed');
+      return true;
+    }, `hash: ${hash}`);
+  }
+  assert.equal(loadConfig(withUpstream({ GATE_USERS: `bob:scrypt.${b64(16)}.${b64(32)}` })).users.size, 1);
+});
+
+test('GATE_USERS rejects duplicate usernames, naming the entries', () => {
+  const other = `scrypt.${b64(16)}.${b64(32)}`;
+  assert.throws(() => loadConfig(withUpstream({ GATE_USERS: `alice:${HASH},bob:${HASH},alice:${other}` })), (err) => {
+    assert.match(err.message, /GATE_USERS/);
+    assert.match(err.message, /entry 3/);
+    assert.ok(!err.message.includes(HASH) && !err.message.includes(other), 'hash not echoed');
+    return true;
+  });
+});
+
+test('URL errors name the variable but never echo the URL', () => {
+  const secretUrl = 'http://admin:hunter2@[bad';
+  const cases = [
+    [{ UPSTREAM_URL: secretUrl }, /UPSTREAM_URL/],
+    [{ UPSTREAM_URL: 'ftp://admin:hunter2@app' }, /UPSTREAM_URL/],
+    [{ GATE_ROUTES: `ok.test=http://a:1,app.test=${secretUrl}` }, /GATE_ROUTES.*entry 2/],
+    [{ GATE_ROUTES: 'app.test=ftp://admin:hunter2@app' }, /GATE_ROUTES.*entry 1/],
+    // A credentialed URL pasted without a host: the text before "=" is not echoed either.
+    [{ GATE_ROUTES: 'http://admin:hunter2@app.test/?x=1' }, /GATE_ROUTES.*entry 1/],
+    [{ GATE_ROUTES: 'ok.test=http://a:1,admin:hunter2' }, /GATE_ROUTES.*entry 2/],
+    [{ UMAMI_URL: secretUrl, UMAMI_WEBSITE_ID: 'id' }, /UMAMI_URL/],
+    [{ UMAMI_URL: 'ftp://admin:hunter2@u', UMAMI_WEBSITE_ID: 'id' }, /UMAMI_URL/],
+  ];
+  for (const [env, name] of cases) {
+    assert.throws(() => loadConfig(withUpstream(env)), (err) => {
+      assert.match(err.message, name);
+      assert.ok(!err.message.includes('hunter2'), `no credentials in: ${err.message}`);
+      return true;
+    });
+  }
+});
+
+test('MAINTENANCE_STATUS accepts only 200 or 500-599', () => {
+  for (const ok of ['200', '500', '503', '599']) {
+    assert.equal(loadConfig(withUpstream({ MAINTENANCE_STATUS: ok })).maintenanceStatus, Number(ok));
+  }
+  for (const bad of ['201', '204', '302', '404', '499', '600', '199']) {
+    assert.throws(() => loadConfig(withUpstream({ MAINTENANCE_STATUS: bad })), /MAINTENANCE_STATUS/, `value: ${bad}`);
+  }
+});
+
+test('an empty TEXT_<KEY>_<LANG> value is ignored', () => {
+  const c = loadConfig({ TEXT_TITLE_TR: '', TEXT_BODY_TR: '   ', TEXT_TITLE_EN: 'Soon' });
+  assert.deepEqual({ ...c.textOverrides.tr }, {});
+  assert.deepEqual({ ...c.textOverrides.en }, { title: 'Soon' });
 });
 
 test('optional integrations are null unless fully configured', () => {
@@ -208,4 +308,49 @@ test('error messages never contain the secret value', () => {
   } catch (err) {
     assert.ok(!err.message.includes(secret));
   }
+});
+
+/** Parses a KEY=value env file (no quoting), skipping blanks and comments. */
+function parseEnvFile(text) {
+  const env = {};
+  for (const line of text.split(/\r?\n/)) {
+    if (line.trim() === '' || line.trimStart().startsWith('#')) continue;
+    const eq = line.indexOf('=');
+    env[line.slice(0, eq)] = line.slice(eq + 1);
+  }
+  return env;
+}
+
+test('.env.example as committed cannot start a gate in front of an upstream', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const env = parseEnvFile(await readFile(new URL('../.env.example', import.meta.url), 'utf8'));
+  assert.ok(Object.hasOwn(env, 'SESSION_SECRET') && Object.hasOwn(env, 'GATE_USERS'));
+  assert.equal(env.SESSION_SECRET, '', 'no secret in the example');
+  assert.equal(env.GATE_USERS, '', 'no users in the example');
+  for (const key of ['SMTP_PASS', 'SMTP_USER', 'TURNSTILE_SECRET_KEY', 'TURNSTILE_SITE_KEY', 'UMAMI_WEBSITE_ID']) {
+    assert.equal(env[key], '', `${key} is empty in the example`);
+  }
+  assert.throws(() => loadConfig({ ...env, UPSTREAM_URL: 'http://app:8080' }), /SESSION_SECRET|GATE_USERS/);
+  assert.throws(() => loadConfig(env), /SESSION_SECRET|GATE_USERS/, 'its own UPSTREAM_URL is set too');
+});
+
+test('weak SESSION_SECRET values are refused without echoing them', () => {
+  for (const secret of [
+    'en-az-32-karakterlik-rastgele-bir-metin-girin',
+    'a'.repeat(32),
+    'x'.repeat(64),
+    '0'.repeat(40),
+    'ş'.repeat(32),
+  ]) {
+    for (const env of [withUpstream({ SESSION_SECRET: secret }), { SESSION_SECRET: secret }]) {
+      try {
+        loadConfig(env);
+        assert.fail(`expected ${secret.slice(0, 3)}… to be refused`);
+      } catch (err) {
+        assert.match(err.message, /SESSION_SECRET/);
+        assert.ok(!err.message.includes(secret), 'value not echoed');
+      }
+    }
+  }
+  assert.doesNotThrow(() => loadConfig(withUpstream({ SESSION_SECRET: 'ab'.repeat(16) })));
 });
