@@ -150,6 +150,27 @@ test('Turnstile only when a site key is set', () => {
   assert.match(formBlock(on, '/_gate/form'), /data-sitekey="SITE-KEY"/);
 });
 
+test('no-JS note for Turnstile only when a site key is set', () => {
+  for (const lang of ['tr', 'en']) {
+    const on = formBlock(page({ turnstile_site_key: 'SITE-KEY' }, lang), '/_gate/form');
+    const note = on.match(/<noscript>[\s\S]*?<\/noscript>/);
+    assert.ok(note, `${lang}: noscript note missing inside the form`);
+    assert.ok(note[0].includes(render('{{n}}', { n: theme.texts[lang].turnstile_noscript })));
+    assert.match(note[0], /href="mailto:info@lockdownsoft\.tech"/);
+    assert.doesNotMatch(page({ turnstile_site_key: '' }, lang), /<noscript>/);
+  }
+});
+
+test('completed success step carries a hidden "done" label', () => {
+  for (const lang of ['tr', 'en']) {
+    const done = theme.texts[lang].sent_step_done;
+    assert.equal(typeof done, 'string', `${lang}.sent_step_done missing`);
+    const li = page({}, lang).match(/<li class="is-done">[\s\S]*?<\/li>/);
+    assert.ok(li);
+    assert.ok(li[0].includes(`<span class="visually-hidden">${render('{{n}}', { n: done })}`));
+  }
+});
+
 test('no third-party requests besides Turnstile', () => {
   for (const tpl of [page({ turnstile_site_key: '' }), login()]) {
     const urls = [...tpl.matchAll(/(?:src|href)="(https?:)?\/\/[^"]*"/g)].map((m) => m[0]);

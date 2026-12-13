@@ -359,6 +359,7 @@
       sitekey: el.getAttribute('data-sitekey'),
       language: el.getAttribute('data-language') || 'auto',
       size: 'flexible',
+      appearance: 'interaction-only',
       theme: activeScheme()
     });
   }

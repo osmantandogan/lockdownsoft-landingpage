@@ -488,7 +488,8 @@ textarea:focus {
   overflow: hidden;
 }
 
-.cf-turnstile { min-height: 65px; }
+/* Invisible unless Cloudflare asks for an interaction (spec: invisible check). */
+.cf-turnstile:empty { display: none; }
 
 .form-foot {
   display: flex;
@@ -523,6 +524,17 @@ textarea:focus {
   justify-content: space-between;
   gap: 1.5rem;
   margin-top: .25rem;
+}
+.noscript-note {
+  color: var(--quiet);
+  font-size: .75rem;
+  line-height: 1.5;
+}
+.noscript-note a {
+  color: var(--ink);
+  text-decoration: none;
+  border-bottom: 1px solid var(--line-strong);
+  overflow-wrap: anywhere;
 }
 .privacy-note {
   flex: 1 1 auto;

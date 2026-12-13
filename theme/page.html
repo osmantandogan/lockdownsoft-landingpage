@@ -78,6 +78,7 @@
             <span data-msg="error_verify">{{t_error_verify}}</span>
             <span data-msg="error_network">{{t_error_network}}</span>
           </p>
+          {{#turnstile_site_key}}<noscript><p class="noscript-note">{{t_turnstile_noscript}} <a href="mailto:{{contact_email}}">{{contact_email}}</a></p></noscript>{{/turnstile_site_key}}
           <div class="form-foot">
             <p class="privacy-note">{{t_privacy_note}}</p>
             <button class="button" type="submit" data-sending="{{t_sending}}">{{t_send}}</button>
@@ -91,7 +92,7 @@
           <p class="sent-body">{{t_sent_body}}</p>
         </div>
         <ol class="sent-steps">
-          <li class="is-done">{{t_sent_step_received}}</li>
+          <li class="is-done"><span class="visually-hidden">{{t_sent_step_done}}: </span>{{t_sent_step_received}}</li>
           <li>{{t_sent_step_review}}</li>
           <li>{{t_sent_step_reply}}</li>
         </ol>
