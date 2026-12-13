@@ -56,7 +56,7 @@ export function createGate(config, { fetchImpl = fetch, now = Date.now, log = co
   const limiterLogin = createLimiter({ ...LOGIN_LIMIT, now });
   const limiterForm = createLimiter({ ...FORM_LIMIT, now });
   const umami = createUmami(config, fetchImpl, { log, now });
-  const auth = createAuth(config, { theme, limiter: limiterLogin, umami, now });
+  const auth = createAuth(config, { theme, limiter: limiterLogin, umami, now, log });
   const form = createForm(config, {
     theme, store, mailer: createMailer(config), limiter: limiterForm, auth, umami, fetchImpl, now, log,
   });

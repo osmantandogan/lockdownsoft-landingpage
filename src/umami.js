@@ -90,7 +90,7 @@ export function createUmami(config, fetchImpl = fetch, { log = console.error, no
         headers: {
           'Content-Type': 'application/json',
           'User-Agent': userAgent,
-          'X-Forwarded-For': clientIp(req, config.trustProxyHops),
+          'X-Forwarded-For': clientIp(req, config.trustProxyHops, log),
         },
         body: JSON.stringify({ type: 'event', payload }),
         signal: AbortSignal.timeout(TIMEOUT_MS),

@@ -27,12 +27,13 @@ function readCookie(header) {
 
 /**
  * Login, logout and session reading. `deps = {theme, limiter, umami, now,
- * verify}`; `limiter` defaults to LOGIN_LIMIT on `now`, `umami` to a no-op,
- * `now` to Date.now, `verify` to verifyPassword (injectable for tests).
+ * verify, log}`; `limiter` defaults to LOGIN_LIMIT on `now`, `umami` to a
+ * no-op, `now` to Date.now, `verify` to verifyPassword (injectable for
+ * tests), `log` to console.error.
  * Usernames and passwords are never logged or tracked.
  */
 export function createAuth(config, {
-  theme, limiter, umami, now = Date.now, verify: verifyHash = verifyPassword,
+  theme, limiter, umami, now = Date.now, verify: verifyHash = verifyPassword, log = console.error,
 } = {}) {
   const attempts = limiter ?? createLimiter({ ...LOGIN_LIMIT, now });
   const enabled = config.users.size > 0 && typeof config.sessionSecret === 'string';
@@ -97,7 +98,7 @@ export function createAuth(config, {
       send(req, res, 413, 'Payload Too Large\n', { Connection: 'close' });
       return;
     }
-    const ip = clientIp(req, config.trustProxyHops);
+    const ip = clientIp(req, config.trustProxyHops, log);
     // Record the attempt before checking so parallel guesses cannot exceed
     // the limit; a success clears the count, so only failures remain.
     if (!attempts.hit(ip).allowed) {

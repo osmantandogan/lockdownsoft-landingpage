@@ -286,6 +286,14 @@ Giriş yaptıktan sonra `/_gate/submissions` adresinde gönderimler listelenir;
 "Posta" sütunu bildirim e-postasının durumunu gösterir: gönderildi, başarısız,
 bekliyor ya da kapalı (SMTP ayarlı değil).
 
+İlk gönderimlerden sonra "IP" sütununa bakın: farklı ziyaretçilerin gerçek
+adresleri görünmelidir. Her satırda aynı adres varsa (çoğunlukla Coolify'ın ya
+da Cloudflare'in iç adresi) `TRUST_PROXY_HOPS` yanlıştır ve bütün ziyaretçiler
+aynı form ve giriş sınırını paylaşır. Önde yalnızca Coolify varsa `1`, önde
+ayrıca Cloudflare (turuncu bulut) varsa `2` yapın ve yeniden başlatın. Bu
+durumda uygulamanın günlüğünde bir kez `X-Forwarded-For has fewer entries than
+TRUST_PROXY_HOPS` satırı da görünebilir.
+
 ---
 
 ## 11. Bütün ortam ayarları

@@ -26,7 +26,7 @@ function clock(start = Date.UTC(2026, 11, 12, 12)) {
 
 /**
  * Upstream + gate wired with the real auth module. `env` is merged over the
- * users and secret; `opts` = {now, umami, limiter, noUmami, verify}.
+ * users and secret; `opts` = {now, umami, limiter, noUmami, verify, log}.
  */
 async function setup(t, env = {}, opts = {}) {
   const upstream = await startUpstream();
@@ -47,6 +47,7 @@ async function setup(t, env = {}, opts = {}) {
   if (umami) authDeps.umami = umami;
   if (opts.limiter) authDeps.limiter = opts.limiter;
   if (opts.verify) authDeps.verify = opts.verify;
+  authDeps.log = opts.log ?? (() => {});
   const auth = createAuth(config, authDeps);
   const gate = await startGate(fullEnv, { auth });
   t.after(() => gate.close());
@@ -407,4 +408,13 @@ test('handle returns false for paths that are not auth routes', async (t) => {
   const { auth } = await setup(t);
   assert.equal(await auth.handle({ method: 'GET', url: '/_gate/form', headers: {} }, {}), false);
   assert.equal(await auth.handle({ method: 'GET', url: '/_gate/loginx', headers: {} }, {}), false);
+});
+
+test('login without enough X-Forwarded-For entries warns once through the injected log', async (t) => {
+  const logs = [];
+  const { gate } = await setup(t, { TRUST_PROXY_HOPS: '2' }, { log: (l) => logs.push(l) });
+  await login(gate.port, { username: 'osman', password: 'wrong' }, { 'x-forwarded-for': '198.51.100.1' });
+  await login(gate.port, { username: 'osman', password: 'wrong' }, { 'x-forwarded-for': '198.51.100.2' });
+  assert.equal(logs.length, 1);
+  assert.match(logs[0], /TRUST_PROXY_HOPS/);
 });

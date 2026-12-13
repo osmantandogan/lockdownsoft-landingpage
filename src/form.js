@@ -235,7 +235,7 @@ export function createForm(config, {
       const v = params.get(key);
       if (v !== null) fields[key] = v;
     }
-    const ip = clientIp(req, config.trustProxyHops);
+    const ip = clientIp(req, config.trustProxyHops, log);
     const t = now();
     const result = await checkSubmission({ fields, ip, now: t }, { config, limiter: budget, fetchImpl, secret });
     if (!result.ok) {
